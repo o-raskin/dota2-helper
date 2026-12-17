@@ -1,0 +1,17 @@
+{
+  "version": 3,
+  "configs": [
+    {
+      "config_name": "My pool",
+      "categories": [
+        {"category_name": "SUPPORT", "hero_ids": [5, 26, 30, 5]},
+        {"category_name": "MID LINE", "hero_ids": [11, 39]},
+        {"category_name": "BANS", "hero_ids": [93]}
+      ]
+    },
+    {
+      "config_name": "Event layout",
+      "categories": [{"category_name": "Mounted", "hero_ids": [81, 90]}]
+    }
+  ]
+}

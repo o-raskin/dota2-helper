@@ -1,0 +1,25 @@
+{
+  "name": "dota-draft-desk",
+  "productName": "Draft Desk",
+  "version": "1.13.0",
+  "description": "A Dota 2 draft companion with local screen recognition, measured patch statistics for your hero pool, and a ChatGPT handoff.",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "main": "electron/main.cjs",
+  "author": "Oleg",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "test:desktop": "node scripts/smoke.cjs",
+    "verify:package": "node scripts/verify-package.cjs",
+    "test:vision-ui": "node scripts/vision-ui-smoke.cjs",
+    "package": "electron-packager . \"Draft Desk\" --platform=win32 --arch=x64 --out=release --overwrite --no-prune --icon=ui/assets/app.ico --ignore=\"^/(?!core/|data/|electron/|ui/|package[.]json$|core$|data$|electron$|ui$).+\"",
+    "refresh:heroes": "node scripts/refresh-heroes.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^44.7.2",
+    "playwright": "^1.64.1"
+  }
+}

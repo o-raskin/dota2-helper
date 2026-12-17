@@ -1,0 +1,9 @@
+node_modules/
+/release/
+/.claude/
+/.codex/
+artifacts/
+*.log
+.env
+.env.*
+!.env.example

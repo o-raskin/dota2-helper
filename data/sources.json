@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "name": "OpenDota dotaconstants hero metadata",
+  "source": "https://raw.githubusercontent.com/odota/dotaconstants/master/build/heroes.json",
+  "repository": "https://github.com/odota/dotaconstants",
+  "license": "MIT",
+  "licenseFile": "OPENDOTA-LICENSE.txt",
+  "retrievedAt": "2026-12-10T23:29:55.173Z",
+  "sha256": "451402e4546b87f25e29f9262a3022435392add7b34e219c01facc7771865ce6",
+  "heroCount": 128,
+  "patch": null,
+  "patchNote": "Retrieval time is not a patch guarantee. Enter the current game patch in the app.",
+  "imageBaseUrl": "https://cdn.cloudflare.steamstatic.com",
+  "imageNote": "Relative image paths are supplied by OpenDota and resolve against the Steam CDN.",
+  "heuristics": {
+    "source": "Measured counts in core/engine.cjs",
+    "version": 2,
+    "note": "Win rates with sample sizes from public ranked matches, pulled toward expected values by fixed rules. Handwritten position lists only flag off-position heroes; broad hero traits only add notes. Nothing is trained or tuned."
+  }
+}

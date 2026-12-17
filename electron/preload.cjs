@@ -1,0 +1,55 @@
+const { contextBridge, ipcRenderer } = require('electron');
+const invoke = (name, value) => ipcRenderer.invoke(`desk:${name}`, value);
+contextBridge.exposeInMainWorld('draftDesk', Object.freeze({
+  getSnapshot: () => invoke('snapshot'),
+  getDotaFonts: () => invoke('dota-fonts'),
+  prepareHero: (id, draftKey) => invoke('prepare-hero', { id, draftKey }),
+  updateState: patch => invoke('update', patch),
+  parseBans: text => invoke('parse-bans', text),
+  importBans: (ids, draftKey) => invoke('import-bans', { ids, draftKey }),
+  setOpponentProfiles: profiles => invoke('opponent-profiles', profiles),
+  opponentCards: (matchId, retry = false) => invoke('opponent-cards', { matchId, retry }),
+  openProfile: (accountId, site) => invoke('open-profile', { accountId, site }),
+  clearDraft: () => invoke('clear-draft'),
+  rescanLayouts: () => invoke('rescan'),
+  importLayout: selection => invoke('import', selection),
+  setHeroRoles: (heroId, positions) => invoke('hero-roles', { heroId, positions }),
+  dismissInsight: key => invoke('dismiss-insight', key),
+  setMyHero: heroId => invoke('my-hero', heroId),
+  setMySlot: slot => invoke('my-slot', slot),
+  chooseLayoutFile: () => invoke('file'),
+  getPrompt: style => invoke('prompt', style),
+  copyPrompt: style => invoke('copy', style),
+  copyHero: id => invoke('copy-hero', id),
+  // ChatGPT runs in the background through the Codex CLI; the answer arrives in the snapshot.
+  askChatGPT: () => invoke('chat'),
+  stopChatGPT: () => invoke('chat-cancel'),
+  listAdvice: () => invoke('advice-list'),
+  getAdvice: id => invoke('advice-entry', id),
+  analyzeMatch: matchId => invoke('analyze-match', matchId),
+  cancelReview: () => invoke('cancel-review'),
+  codexRefresh: () => invoke('codex-refresh'),
+  listCodexModels: () => invoke('codex-models'),
+  codexSignIn: () => invoke('codex-sign-in'),
+  codexCancelSignIn: () => invoke('codex-cancel-sign-in'),
+  codexOpenSignIn: () => invoke('codex-open-sign-in'),
+  codexSignOut: () => invoke('codex-sign-out'),
+  codexSwitch: () => invoke('codex-switch'),
+  setMiniWindow: on => invoke('mini', on),
+  reviewDraft: key => invoke('review', key),
+  installGsi: () => invoke('gsi'),
+  refreshStats: () => invoke('stats'),
+  openDotabuff: () => invoke('dotabuff'),
+  captureDota: () => invoke('capture'),
+  getVisionFrame: () => invoke('vision-frame'),
+  setVisionEnabled: enabled => invoke('vision-enabled', enabled),
+  saveVisionCalibration: calibration => invoke('vision-calibrate', calibration),
+  resetVisionCalibration: () => invoke('vision-reset'),
+  scanVisionOnce: () => invoke('vision-scan'),
+  copyCapture: () => invoke('copy-capture'),
+  onSnapshot: callback => {
+    const listener = (_event, snapshot) => callback(snapshot);
+    ipcRenderer.on('desk:snapshot', listener);
+    return () => ipcRenderer.removeListener('desk:snapshot', listener);
+  }
+}));
