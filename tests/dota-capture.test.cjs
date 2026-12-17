@@ -77,12 +77,12 @@ function rendererHarness(t, options = {}) {
   const frames = [], errors = [], mediaRequests = [], contextRequests = [], pixelRequests = [], trackEvents = new Map();
   const track = { readyState: 'live', muted: false, addEventListener(name, handler) { trackEvents.set(name, handler); }, stop() { this.readyState = 'ended'; } };
   const stream = { getVideoTracks: () => [track], getAudioTracks: () => [], getTracks: () => [track] };
-  const video = { readyState: 4, videoWidth: 80, videoHeight: 60, play: async () => {},
+  const video = { readyState: 4, videoWidth: options.width || 80, videoHeight: options.height || 60, play: async () => {},
     requestVideoFrameCallback(handler) { callback = handler; return 1; }, cancelVideoFrameCallback() { cancelled++; } };
   const canvas = {
     getContext: (_type, settings) => {
       contextRequests.push(settings);
-      return { drawImage() { if (options.drawError) throw new Error(options.drawError); },
+      return { drawImage(...args) { options.onDraw?.(args); if (options.drawError) throw new Error(options.drawError); },
         getImageData: (...args) => { pixelRequests.push(args[4]); return { data: new Uint8ClampedArray(args[2] * args[3] * 4).fill(150) }; } };
     },
     toDataURL: () => { if (options.encodeError) throw new Error(options.encodeError); return 'data:image/png;base64,local-frame'; },
@@ -174,6 +174,25 @@ test('chat crop is opt-in per scan and independent of the portrait strip', async
     const { frame } = env.frames.at(-1);
     assert.equal(frame.banCrop, strip && bans ? 'local-frame' : undefined);
     assert.equal(frame.rows, strip ? 9 : 60);
+  }
+});
+
+test('draft OCR covers full ban lines to the left of team composition at different aspect ratios', async t => {
+  // Message bounds on the 1920x1080 draft, plus scaled and narrower panel layouts.
+  for (const [width, height, start, end] of [
+    [1920,1080,844,1140], [2560,1440,1125,1520], [3440,1440,1565,1960],
+    [1920,1200,1060,1390], [1440,1080,630,925], [1280,720,562,760]
+  ]) {
+    const draws = [];
+    const env = rendererHarness(t, { width, height, onDraw: args => draws.push(args) });
+    await env.start();
+    env.request('bans', true, true);
+    env.present({ presentedFrames: 1, mediaTime: 1 });
+    assert.equal(draws.length, 2);
+    const [, x, y, w, h] = draws[1];
+    assert(x <= start && x + w >= end, 'complete hero name and confirmation at ' + width + 'x' + height);
+    assert(y <= height * .8 && y + h >= height * .95);
+    assert(x >= 0 && y >= 0 && x + w <= width && y + h <= height);
   }
 });
 

@@ -9,9 +9,14 @@
   function chatCrop(width, height) {
     const scale = height / 1080;
     const ratio = width / height;
+    // #Chat is left of #GridTeamComp in #BottomPanels. The right inset
+    // belongs to the whole row, not to the chat itself.
     const inset = ratio >= 1.7 ? 200 : ratio >= 1.5 ? 103 : 12;
-    const right = Math.min(width, width / 2 + (960 - inset + 28) * scale, width - Math.max(0, inset - 28) * scale);
-    const left = Math.max(0, right - 605 * scale);
+    const composition = ratio >= 1.5 ? 383 : 330;
+    const rowRight = Math.min(width, width / 2 + 960 * scale) - inset * scale;
+    const chatRight = rowRight - (composition + 8) * scale;
+    const left = Math.max(0, chatRight - 577 * scale);
+    const right = Math.min(width, chatRight + 28 * scale);
     const panel = document.createElement('canvas');
     panel.width = 1210;
     panel.height = 488;
