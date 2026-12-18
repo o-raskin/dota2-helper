@@ -18,7 +18,10 @@ const { createHeroCatalog } = require('./hero-catalog.cjs');
 const { createMatchStore } = require('./match-store.cjs');
 const { fetchFeeds, isUsable } = require('./position-feeds.cjs');
 const { createDraftTrace } = require('./draft-trace.cjs');
-const { readPortraitVariants } = require('./dota-portraits.cjs');
+const { readPortraitVariants, createItemIcons } = require('./dota-portraits.cjs');
+const { createTimingReports, createTimingFeed, shoppingPlan } = require('./timings.cjs');
+const { shopForPatch } = require('./shop.cjs');
+const { createTimingWindow } = require('./timing-window.cjs');
 const { discoverHeroLayouts, parseHeroLayout, getGsiConfigStatus, installGsiConfig, gsiLaunchOptionSet } = require('./dota-integration.cjs');
 const { startGsiServer, parseGsiDraft, parseGsiPlayer } = require('./gsi.cjs');
 const { createCodexCli, findCodex, AUTH_URL } = require('./codex-cli.cjs');
@@ -55,6 +58,15 @@ let savedJson = null, gsiPublishedAt = 0;
 const GSI_REFRESH_MS = 5000;
 let layouts = [], importedLayouts = [], stats = { source: 'OpenDota', sourceUrl: 'https://api.opendota.com/api/heroStats', fetchedAt: null, heroStats: [] };
 let metaRefresh, historyRefresh, metaTimer, metaRetry, logTimer, draftLog, adviceLog;
+let timingTimer, timingPatch, timingHidden = false, timingIcons, timingWindow;
+const timingReports = createTimingReports({
+  getShop: shopForPatch,
+  icon: key => (timingIcons ||= createItemIcons(integration.installation, nativeImage))(key)
+});
+const timingFeed = createTimingFeed({
+  reports: timingReports, onStatus: publish,
+  render: card => (timingWindow ||= createTimingWindow({ backgroundTest, mark: markEnemyItem })).render(card)
+});
 // The hero list can grow at runtime when OpenDota lists a hero released after this build.
 let heroes = bundledHeroes, catalog, matchStore, meta = null;
 // First launch on a patch fetches two batches. Later launches rotate the sample.
@@ -411,6 +423,28 @@ function currentDraft() {
   const { role, matchType, allyRoles, autoRole } = live();
   return { ...state, role, matchType, allyRoles, autoRole, stats: draftStats(), opponents: opponentRows(), prePicks: teammatePrePicks() };
 }
+function timingSettings() {
+  const { role, matchType } = live();
+  return { enabled: state.timingOverlay && !timingHidden, mode: matchType, role,
+    side: state.timingSide, locale: state.uiLocale, patch: timingPatch };
+}
+function markEnemyItem({ key, session } = {}) {
+  if (timingFeed.mark(key, session, timingSettings())) publish();
+}
+function timingShortcut() {
+  if (testMode) return;
+  const key = 'CommandOrControl+Shift+F9';
+  const picker = 'CommandOrControl+Shift+F10';
+  if (integration.timingHotkey) globalShortcut.unregister(key);
+  if (integration.itemHotkey) globalShortcut.unregister(picker);
+  integration.itemHotkey = state.timingOverlay && globalShortcut.register(picker, () => timingWindow?.togglePicker());
+  integration.timingHotkey = state.timingOverlay && globalShortcut.register(key, () => {
+    if (!timingFeed.status().heroId) return;
+    timingHidden = !timingHidden;
+    timingFeed.sync(timingSettings());
+    publish();
+  });
+}
 function snapshot() {
   const draft = currentDraft();
   // Pair tables stay in the main process; the window only needs the totals.
@@ -435,6 +469,7 @@ function snapshot() {
     };
   }
   return { heroes, state: { ...state, role: draft.role, matchType: draft.matchType }, live: live(), recommendations, metaRecommendations: recommendMeta(draft, heroes),
+    timings: { ...timingFeed.status(), patch: timingPatch, hidden: timingHidden },
     draftKey: draftSession.key, localLeader: ranked[0]?.heroId || null,
     prepared: draftSession.choice ? recommendations.find(row => row.heroId === choice.id) || held : null,
     released: !state.myHero && draftSession.released || null,
@@ -692,6 +727,11 @@ function update(patch) {
     if (!state.autoMini && miniAutoOpened) hideMini();
     if (state.autoMini) syncDraftMini();
   }
+  if (Object.hasOwn(patch, 'timingOverlay')) {
+    timingHidden = false;
+    timingShortcut();
+  }
+  timingFeed.sync(timingSettings());
   const accountChanged = oldAccount !== historyAccountId();
   if (accountChanged) rebuildMeta();
   save(); publish();
@@ -845,6 +885,8 @@ function refreshMeta() {
         // A temporary Steam News outage must not shift a known patch start.
         if (patch.name === stats.patch?.name && patch.since > stats.patch.since) patch.since = stats.patch.since;
         stats.patch = patch;
+        timingPatch = patch;
+        timingFeed.sync(timingSettings());
         save(); publish();
       } catch (error) {
         // Without Valve's patch list, keep adding to the patch already stored.
@@ -1335,6 +1377,19 @@ function bindIpc() {
     },
     review: key => exportReview(key),
     mini: toggleMini,
+    timings: id => {
+      if (!heroes.some(h => h.id === id)) throw new Error('Unknown hero.');
+      return timingReports.load(id, timingPatch);
+    },
+    'item-plan': async ({ heroId, role, position = role, inventory, enemies, seconds, gold }) => {
+      const hero = heroes.find(h => h.id === heroId);
+      const valid = list => Array.isArray(list) && list.length <= 24 && list.every(k => typeof k === 'string' && /^[a-z][a-z0-9_]{0,60}$/.test(k));
+      if (!hero || ![role, position].every(v => ['any','1','2','3','4','5'].includes(v)) || !valid(inventory) || !valid(enemies)
+          || !Number.isInteger(seconds) || seconds < 0 || seconds > 14400) throw new Error('Invalid purchase preview.');
+      const report = await timingReports.load(heroId, timingPatch);
+      return shoppingPlan(report, role, hero, { inventory, enemies, seconds, gold }, position);
+    },
+    'mark-enemy-item': markEnemyItem,
     gsi: async () => {
       if (!integration.installation) throw new Error('Dota 2 was not found. Rescan after installing it through Steam.');
       if (!integration.gsi.listening) throw new Error(integration.gsi.error || 'The local game feed is not listening. Restart Draft Desk.');
@@ -1467,6 +1522,8 @@ function onGsiPayload(payload) {
     state = cleanState(me.heroId && state.allies.includes(me.heroId) ? { ...state, myHero: me.heroId } : state, heroes);
     syncMyHeroFromSlot();
   }
+  if (!playingNow || matchChanged) timingHidden = false;
+  const inventoryChanged = timingFeed.accept(payload, heroes, timingSettings());
   if (drafting || draftSession.playing) checkLiveProfiles(payload);
   // Results reach OpenDota a few minutes after the game ends.
   if (integration.gsi.gameState === 'DOTA_GAMERULES_STATE_POST_GAME' && oldPhase !== integration.gsi.gameState) {
@@ -1476,7 +1533,7 @@ function onGsiPayload(payload) {
   // change; otherwise only refresh the last-update time every few seconds.
   const changed = viewKey() !== before;
   if (changed) save();
-  if (changed || miniChanged || oldSeconds !== integration.gsi.clock?.seconds || Date.now() - gsiPublishedAt >= GSI_REFRESH_MS) { gsiPublishedAt = Date.now(); publish(); }
+  if (changed || miniChanged || inventoryChanged || oldSeconds !== integration.gsi.clock?.seconds || Date.now() - gsiPublishedAt >= GSI_REFRESH_MS) { gsiPublishedAt = Date.now(); publish(); }
 }
 
 const locked = testMode || app.requestSingleInstanceLock();
@@ -1508,6 +1565,14 @@ else {
     // Earlier versions kept a two-day match sample here; the match store replaces it.
     delete stats.meta; delete stats.error;
     await scan();
+    timingTimer = setInterval(() => timingFeed.expire(), 1000);
+    timingTimer.unref();
+    if (testMode) {
+      timingPatch = matchStore.patch();
+      app.on('fixture-gsi', onGsiPayload);
+      app.on('fixture-timing-picker', () => timingWindow?.togglePicker());
+    }
+    timingShortcut();
     if (!saved?.state) {
       const selected = layouts.find(layout => layout.selected) || layouts[0];
       if (selected) state = cleanState(stateFromLayout(state, selected), heroes);
@@ -1579,5 +1644,5 @@ else {
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createMainWindow(); });
   }).catch(error => { dialog.showErrorBox('Draft Desk could not start', error.stack || error.message); app.quit(); });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => { banReader.close(); clearInterval(metaTimer); clearInterval(logTimer); clearTimeout(metaRetry); cancelAutoAsk(); vision?.stop(); visionEngine?.close(); dotaCapture?.close(); globalShortcut.unregisterAll(); gsiServer?.close(); codex?.close(); });
+  app.on('will-quit', () => { banReader.close(); clearInterval(metaTimer); clearInterval(logTimer); clearInterval(timingTimer); clearTimeout(metaRetry); cancelAutoAsk(); vision?.stop(); visionEngine?.close(); dotaCapture?.close(); globalShortcut.unregisterAll(); gsiServer?.close(); codex?.close(); });
 }

@@ -1,0 +1,1550 @@
+{
+  "patch": "7.42a",
+  "sources": [
+    "https://api.opendota.com/api/constants/items",
+    "https://www.dota2.com/datafeed/itemlist?language=english"
+  ],
+  "licenseFile": "OPENDOTA-LICENSE.txt",
+  "shop": {
+    "blink": {
+      "name": "Blink Dagger",
+      "cost": 2250
+    },
+    "overwhelming_blink": {
+      "name": "Overwhelming Blink",
+      "cost": 6800,
+      "recipes": [
+        ["blink", "reaver", "recipe_overwhelming_blink"]
+      ]
+    },
+    "swift_blink": {
+      "name": "Swift Blink",
+      "cost": 6800,
+      "recipes": [
+        ["blink", "eagle", "recipe_swift_blink"]
+      ]
+    },
+    "arcane_blink": {
+      "name": "Arcane Blink",
+      "cost": 6800,
+      "recipes": [
+        ["blink", "mystic_staff", "recipe_arcane_blink"]
+      ]
+    },
+    "recipe_arcane_blink": {
+      "name": "Arcane Blink Recipe",
+      "cost": 1750
+    },
+    "recipe_swift_blink": {
+      "name": "Swift Blink Recipe",
+      "cost": 1750
+    },
+    "recipe_overwhelming_blink": {
+      "name": "Overwhelming Blink Recipe",
+      "cost": 1750
+    },
+    "blades_of_attack": {
+      "name": "Blades of Attack",
+      "cost": 450
+    },
+    "broadsword": {
+      "name": "Broadsword",
+      "cost": 1000
+    },
+    "chainmail": {
+      "name": "Chainmail",
+      "cost": 500
+    },
+    "splintmail": {
+      "name": "Splintmail",
+      "cost": 950
+    },
+    "claymore": {
+      "name": "Claymore",
+      "cost": 1350
+    },
+    "helm_of_iron_will": {
+      "name": "Helm of Iron Will",
+      "cost": 975
+    },
+    "javelin": {
+      "name": "Javelin",
+      "cost": 900
+    },
+    "mithril_hammer": {
+      "name": "Mithril Hammer",
+      "cost": 1600
+    },
+    "platemail": {
+      "name": "Platemail",
+      "cost": 1400
+    },
+    "quarterstaff": {
+      "name": "Quarterstaff",
+      "cost": 900
+    },
+    "quelling_blade": {
+      "name": "Quelling Blade",
+      "cost": 100
+    },
+    "faerie_fire": {
+      "name": "Faerie Fire",
+      "cost": 65
+    },
+    "infused_raindrop": {
+      "name": "Infused Raindrops",
+      "cost": 225
+    },
+    "wind_lace": {
+      "name": "Wind Lace",
+      "cost": 225
+    },
+    "ring_of_protection": {
+      "name": "Ring of Protection",
+      "cost": 175
+    },
+    "stout_shield": {
+      "name": "Stout Shield",
+      "cost": 100
+    },
+    "moon_shard": {
+      "name": "Moon Shard",
+      "cost": 4000,
+      "recipes": [
+        ["hyperstone", "hyperstone"]
+      ]
+    },
+    "gauntlets": {
+      "name": "Gauntlets of Strength",
+      "cost": 140
+    },
+    "slippers": {
+      "name": "Slippers of Agility",
+      "cost": 140
+    },
+    "mantle": {
+      "name": "Mantle of Intelligence",
+      "cost": 140
+    },
+    "branches": {
+      "name": "Iron Branch",
+      "cost": 55
+    },
+    "belt_of_strength": {
+      "name": "Belt of Strength",
+      "cost": 450
+    },
+    "boots_of_elves": {
+      "name": "Band of Elvenskin",
+      "cost": 450
+    },
+    "robe": {
+      "name": "Robe of the Magi",
+      "cost": 450
+    },
+    "circlet": {
+      "name": "Circlet",
+      "cost": 155
+    },
+    "crown": {
+      "name": "Crown",
+      "cost": 450
+    },
+    "diadem": {
+      "name": "Diadem",
+      "cost": 1000
+    },
+    "ogre_axe": {
+      "name": "Ogre Axe",
+      "cost": 1000
+    },
+    "blade_of_alacrity": {
+      "name": "Blade of Alacrity",
+      "cost": 1000
+    },
+    "staff_of_wizardry": {
+      "name": "Staff of Wizardry",
+      "cost": 1000
+    },
+    "ultimate_orb": {
+      "name": "Ultimate Orb",
+      "cost": 2800
+    },
+    "gloves": {
+      "name": "Gloves of Haste",
+      "cost": 450
+    },
+    "blitz_knuckles": {
+      "name": "Blitz Knuckles",
+      "cost": 1000
+    },
+    "lifesteal": {
+      "name": "Morbid Mask",
+      "cost": 900
+    },
+    "voodoo_mask": {
+      "name": "Voodoo Mask",
+      "cost": 650
+    },
+    "ring_of_regen": {
+      "name": "Ring of Regen",
+      "cost": 175
+    },
+    "sobi_mask": {
+      "name": "Sage's Mask",
+      "cost": 175
+    },
+    "boots": {
+      "name": "Boots of Speed",
+      "cost": 500
+    },
+    "gem": {
+      "name": "Gem of True Sight",
+      "cost": 900
+    },
+    "shawl": {
+      "name": "Shawl",
+      "cost": 450
+    },
+    "cloak": {
+      "name": "Cloak",
+      "cost": 900
+    },
+    "talisman_of_evasion": {
+      "name": "Talisman of Evasion",
+      "cost": 1300
+    },
+    "cheese": {
+      "name": "Cheese",
+      "cost": 1000
+    },
+    "magic_stick": {
+      "name": "Magic Stick",
+      "cost": 200
+    },
+    "recipe_magic_wand": {
+      "name": "Magic Wand Recipe",
+      "cost": 150
+    },
+    "magic_wand": {
+      "name": "Magic Wand",
+      "cost": 460,
+      "recipes": [
+        ["magic_stick", "branches", "branches", "recipe_magic_wand"]
+      ]
+    },
+    "ghost": {
+      "name": "Ghost Scepter",
+      "cost": 1500
+    },
+    "clarity": {
+      "name": "Clarity",
+      "cost": 60
+    },
+    "enchanted_mango": {
+      "name": "Enchanted Mango",
+      "cost": 65
+    },
+    "blood_grenade": {
+      "name": "Blood Grenade",
+      "cost": 50
+    },
+    "royale_with_cheese": {
+      "name": "Block of Cheese",
+      "cost": 2
+    },
+    "flask": {
+      "name": "Healing Salve",
+      "cost": 100
+    },
+    "dust": {
+      "name": "Dust of Appearance",
+      "cost": 80
+    },
+    "bottle": {
+      "name": "Bottle",
+      "cost": 675
+    },
+    "ward_sentry": {
+      "name": "Sentry Ward",
+      "cost": 50
+    },
+    "tango": {
+      "name": "Tango",
+      "cost": 90
+    },
+    "tango_single": {
+      "name": "Tango (Shared)",
+      "cost": 30
+    },
+    "courier": {
+      "name": "Animal Courier",
+      "cost": 50
+    },
+    "flying_courier": {
+      "name": "Flying Courier",
+      "cost": 100
+    },
+    "tpscroll": {
+      "name": "Town Portal Scroll",
+      "cost": 100
+    },
+    "recipe_travel_boots": {
+      "name": "Boots of Travel Recipe",
+      "cost": 2000
+    },
+    "travel_boots": {
+      "name": "Boots of Travel",
+      "cost": 2500,
+      "recipes": [
+        ["boots", "recipe_travel_boots"]
+      ]
+    },
+    "travel_boots_2": {
+      "name": "Boots of Travel 2",
+      "cost": 4500,
+      "recipes": [
+        ["travel_boots", "recipe_travel_boots"]
+      ]
+    },
+    "phase_boots": {
+      "name": "Phase Boots",
+      "cost": 1450,
+      "recipes": [
+        ["boots", "chainmail", "blades_of_attack"]
+      ]
+    },
+    "demon_edge": {
+      "name": "Demon Edge",
+      "cost": 2200
+    },
+    "eagle": {
+      "name": "Eaglesong",
+      "cost": 2800
+    },
+    "reaver": {
+      "name": "Reaver",
+      "cost": 2800
+    },
+    "relic": {
+      "name": "Sacred Relic",
+      "cost": 3400
+    },
+    "hyperstone": {
+      "name": "Hyperstone",
+      "cost": 2000
+    },
+    "ring_of_health": {
+      "name": "Ring of Health",
+      "cost": 700
+    },
+    "ring_of_tarrasque": {
+      "name": "Ring of Tarrasque",
+      "cost": 1700
+    },
+    "void_stone": {
+      "name": "Void Stone",
+      "cost": 700
+    },
+    "tiara_of_selemene": {
+      "name": "Tiara of Selemene",
+      "cost": 1700
+    },
+    "mystic_staff": {
+      "name": "Mystic Staff",
+      "cost": 2800
+    },
+    "energy_booster": {
+      "name": "Energy Booster",
+      "cost": 800
+    },
+    "point_booster": {
+      "name": "Point Booster",
+      "cost": 1200
+    },
+    "vitality_booster": {
+      "name": "Vitality Booster",
+      "cost": 1000
+    },
+    "fluffy_hat": {
+      "name": "Fluffy Hat",
+      "cost": 250
+    },
+    "wizard_hat": {
+      "name": "Wizard Hat",
+      "cost": 250
+    },
+    "power_treads": {
+      "name": "Power Treads",
+      "cost": 1400,
+      "recipes": [
+        ["boots", "gloves", "belt_of_strength"],
+        ["boots", "gloves", "robe"],
+        ["boots", "gloves", "boots_of_elves"]
+      ]
+    },
+    "recipe_phylactery": {
+      "name": "Phylactery Recipe",
+      "cost": 200
+    },
+    "phylactery": {
+      "name": "Phylactery",
+      "cost": 2600,
+      "recipes": [
+        ["pers", "diadem", "recipe_phylactery"]
+      ]
+    },
+    "angels_demise": {
+      "name": "Khanda",
+      "cost": 5600,
+      "recipes": [
+        ["phylactery", "soul_booster"]
+      ]
+    },
+    "recipe_caduceus": {
+      "name": "Caduceus Recipe",
+      "cost": 600
+    },
+    "caduceus": {
+      "name": "Caduceus",
+      "cost": 5400,
+      "recipes": [
+        ["force_staff", "phylactery", "recipe_caduceus"]
+      ]
+    },
+    "recipe_hand_of_midas": {
+      "name": "Hand of Midas Recipe",
+      "cost": 1750
+    },
+    "hand_of_midas": {
+      "name": "Hand of Midas",
+      "cost": 2200,
+      "recipes": [
+        ["gloves", "recipe_hand_of_midas"]
+      ]
+    },
+    "oblivion_staff": {
+      "name": "Oblivion Staff",
+      "cost": 1625,
+      "recipes": [
+        ["blitz_knuckles", "robe", "sobi_mask"]
+      ]
+    },
+    "recipe_witch_blade": {
+      "name": "Witch Blade Recipe",
+      "cost": 650
+    },
+    "witch_blade": {
+      "name": "Witch Blade",
+      "cost": 2775,
+      "recipes": [
+        ["oblivion_staff", "chainmail", "recipe_witch_blade"]
+      ]
+    },
+    "pers": {
+      "name": "Perseverance",
+      "cost": 1400,
+      "recipes": [
+        ["ring_of_health", "void_stone"]
+      ]
+    },
+    "cornucopia": {
+      "name": "Cornucopia",
+      "cost": 1200
+    },
+    "recipe_bracer": {
+      "name": "Bracer Recipe",
+      "cost": 210
+    },
+    "bracer": {
+      "name": "Bracer",
+      "cost": 505,
+      "recipes": [
+        ["circlet", "gauntlets", "recipe_bracer"]
+      ]
+    },
+    "recipe_wraith_band": {
+      "name": "Wraith Band Recipe",
+      "cost": 210
+    },
+    "wraith_band": {
+      "name": "Wraith Band",
+      "cost": 505,
+      "recipes": [
+        ["circlet", "slippers", "recipe_wraith_band"]
+      ]
+    },
+    "recipe_null_talisman": {
+      "name": "Null Talisman Recipe",
+      "cost": 210
+    },
+    "null_talisman": {
+      "name": "Null Talisman",
+      "cost": 505,
+      "recipes": [
+        ["circlet", "mantle", "recipe_null_talisman"]
+      ]
+    },
+    "recipe_mekansm": {
+      "name": "Mekansm Recipe",
+      "cost": 850
+    },
+    "mekansm": {
+      "name": "Mekansm",
+      "cost": 1775,
+      "recipes": [
+        ["headdress", "chainmail", "recipe_mekansm"]
+      ]
+    },
+    "vladmir": {
+      "name": "Vladmir's Offering",
+      "cost": 2200,
+      "recipes": [
+        ["buckler", "ring_of_basilius", "lifesteal", "blades_of_attack"]
+      ]
+    },
+    "ristuls_devotion": {
+      "name": "Ristul's Devotion",
+      "cost": 3800,
+      "recipes": [
+        ["vladmir", "splintmail", "voodoo_mask"]
+      ]
+    },
+    "recipe_buckler": {
+      "name": "Buckler Recipe",
+      "cost": 250
+    },
+    "buckler": {
+      "name": "Buckler",
+      "cost": 425,
+      "recipes": [
+        ["ring_of_protection", "recipe_buckler"]
+      ]
+    },
+    "recipe_ring_of_basilius": {
+      "name": "Ring of Basilius Recipe",
+      "cost": 250
+    },
+    "ring_of_basilius": {
+      "name": "Ring of Basilius",
+      "cost": 425,
+      "recipes": [
+        ["sobi_mask", "recipe_ring_of_basilius"]
+      ]
+    },
+    "recipe_holy_locket": {
+      "name": "Holy Locket Recipe",
+      "cost": 1340
+    },
+    "holy_locket": {
+      "name": "Holy Locket",
+      "cost": 2250,
+      "recipes": [
+        ["magic_wand", "crown", "recipe_holy_locket"]
+      ]
+    },
+    "recipe_pipe": {
+      "name": "Pipe of Insight Recipe",
+      "cost": 675
+    },
+    "pipe": {
+      "name": "Pipe of Insight",
+      "cost": 3725,
+      "recipes": [
+        ["ring_of_tarrasque", "cloak", "shawl", "recipe_pipe"]
+      ]
+    },
+    "recipe_urn_of_shadows": {
+      "name": "Urn of Shadows Recipe",
+      "cost": 370
+    },
+    "urn_of_shadows": {
+      "name": "Urn of Shadows",
+      "cost": 875,
+      "recipes": [
+        ["sobi_mask", "ring_of_protection", "circlet", "recipe_urn_of_shadows"]
+      ]
+    },
+    "recipe_headdress": {
+      "name": "Headdress Recipe",
+      "cost": 250
+    },
+    "headdress": {
+      "name": "Headdress",
+      "cost": 425,
+      "recipes": [
+        ["ring_of_regen", "recipe_headdress"]
+      ]
+    },
+    "recipe_sheepstick": {
+      "name": "Scythe of Vyse Recipe",
+      "cost": 700
+    },
+    "sheepstick": {
+      "name": "Scythe of Vyse",
+      "cost": 5200,
+      "recipes": [
+        ["mystic_staff", "tiara_of_selemene", "recipe_sheepstick"]
+      ]
+    },
+    "recipe_orchid": {
+      "name": "Orchid Malevolence Recipe",
+      "cost": 300
+    },
+    "orchid": {
+      "name": "Orchid Malevolence",
+      "cost": 3275,
+      "recipes": [
+        ["oblivion_staff", "claymore", "recipe_orchid"]
+      ]
+    },
+    "recipe_bloodthorn": {
+      "name": "Bloodthorn Recipe",
+      "cost": 1350
+    },
+    "bloodthorn": {
+      "name": "Bloodthorn",
+      "cost": 6250,
+      "recipes": [
+        ["orchid", "oblivion_staff", "recipe_bloodthorn"]
+      ]
+    },
+    "echo_sabre": {
+      "name": "Echo Sabre",
+      "cost": 2700,
+      "recipes": [
+        ["ogre_axe", "broadsword", "void_stone"]
+      ]
+    },
+    "recipe_cyclone": {
+      "name": "Eul's Scepter Recipe",
+      "cost": 675
+    },
+    "cyclone": {
+      "name": "Eul's Scepter of Divinity",
+      "cost": 2600,
+      "recipes": [
+        ["staff_of_wizardry", "void_stone", "wind_lace", "recipe_cyclone"]
+      ]
+    },
+    "recipe_wind_waker": {
+      "name": "Wind Waker Recipe",
+      "cost": 1400
+    },
+    "wind_waker": {
+      "name": "Wind Waker",
+      "cost": 6800,
+      "recipes": [
+        ["cyclone", "mystic_staff", "recipe_wind_waker"]
+      ]
+    },
+    "recipe_aether_lens": {
+      "name": "Aether Lens Recipe",
+      "cost": 600
+    },
+    "aether_lens": {
+      "name": "Aether Lens",
+      "cost": 2100,
+      "recipes": [
+        ["energy_booster", "void_stone", "recipe_aether_lens"]
+      ]
+    },
+    "recipe_force_staff": {
+      "name": "Force Staff Recipe",
+      "cost": 950
+    },
+    "force_staff": {
+      "name": "Force Staff",
+      "cost": 2200,
+      "recipes": [
+        ["staff_of_wizardry", "fluffy_hat", "recipe_force_staff"]
+      ]
+    },
+    "recipe_hurricane_pike": {
+      "name": "Hurricane Pike Recipe",
+      "cost": 350
+    },
+    "hurricane_pike": {
+      "name": "Hurricane Pike",
+      "cost": 4550,
+      "recipes": [
+        ["force_staff", "dragon_lance", "recipe_hurricane_pike"]
+      ]
+    },
+    "recipe_dagon": {
+      "name": "Dagon Recipe",
+      "cost": 1100
+    },
+    "dagon": {
+      "name": "Dagon",
+      "cost": 3000,
+      "recipes": [
+        ["point_booster", "crown", "wizard_hat", "recipe_dagon"]
+      ]
+    },
+    "dagon_2": {
+      "name": "Dagon",
+      "cost": 4100,
+      "recipes": [
+        ["dagon", "recipe_dagon"]
+      ]
+    },
+    "dagon_3": {
+      "name": "Dagon",
+      "cost": 5200,
+      "recipes": [
+        ["dagon_2", "recipe_dagon"]
+      ]
+    },
+    "dagon_4": {
+      "name": "Dagon",
+      "cost": 6300,
+      "recipes": [
+        ["dagon_3", "recipe_dagon"]
+      ]
+    },
+    "dagon_5": {
+      "name": "Dagon",
+      "cost": 7400,
+      "recipes": [
+        ["dagon_4", "recipe_dagon"]
+      ]
+    },
+    "recipe_necronomicon": {
+      "name": "Necronomicon Recipe",
+      "cost": 1250
+    },
+    "necronomicon": {
+      "name": "Necronomicon",
+      "cost": 2700,
+      "recipes": [
+        ["staff_of_wizardry", "belt_of_strength", "recipe_necronomicon"]
+      ]
+    },
+    "necronomicon_2": {
+      "name": "Necronomicon",
+      "cost": 3950,
+      "recipes": [
+        ["necronomicon", "recipe_necronomicon"]
+      ]
+    },
+    "necronomicon_3": {
+      "name": "Necronomicon",
+      "cost": 5200,
+      "recipes": [
+        ["necronomicon_2", "recipe_necronomicon"]
+      ]
+    },
+    "ultimate_scepter": {
+      "name": "Aghanim's Scepter",
+      "cost": 4200,
+      "recipes": [
+        ["point_booster", "staff_of_wizardry", "ogre_axe", "blade_of_alacrity"]
+      ]
+    },
+    "recipe_ultimate_scepter_2": {
+      "name": "Aghanim's Blessing Recipe",
+      "cost": 1600
+    },
+    "ultimate_scepter_2": {
+      "name": "Aghanim's Blessing",
+      "cost": 5800,
+      "recipes": [
+        ["ultimate_scepter", "recipe_ultimate_scepter_2"]
+      ]
+    },
+    "ultimate_scepter_roshan": {
+      "name": "Aghanim's Blessing - Roshan",
+      "cost": 5800
+    },
+    "aghanims_shard": {
+      "name": "Aghanim's Shard",
+      "cost": 1400
+    },
+    "aghanims_shard_roshan": {
+      "name": "Aghanim's Shard - Consumable",
+      "cost": 1400
+    },
+    "recipe_refresher": {
+      "name": "Refresher Orb Recipe",
+      "cost": 1600
+    },
+    "refresher": {
+      "name": "Refresher Orb",
+      "cost": 5000,
+      "recipes": [
+        ["ring_of_tarrasque", "tiara_of_selemene", "recipe_refresher"]
+      ]
+    },
+    "recipe_assault": {
+      "name": "Assault Cuirass Recipe",
+      "cost": 1300
+    },
+    "assault": {
+      "name": "Assault Cuirass",
+      "cost": 5125,
+      "recipes": [
+        ["buckler", "hyperstone", "platemail", "recipe_assault"]
+      ]
+    },
+    "recipe_heart": {
+      "name": "Heart of Tarrasque Recipe",
+      "cost": 800
+    },
+    "heart": {
+      "name": "Heart of Tarrasque",
+      "cost": 5300,
+      "recipes": [
+        ["reaver", "ring_of_tarrasque", "recipe_heart"]
+      ]
+    },
+    "recipe_black_king_bar": {
+      "name": "Black King Bar Recipe",
+      "cost": 1450
+    },
+    "black_king_bar": {
+      "name": "Black King Bar",
+      "cost": 4050,
+      "recipes": [
+        ["mithril_hammer", "ogre_axe", "recipe_black_king_bar"]
+      ]
+    },
+    "recipe_shivas_guard": {
+      "name": "Shiva's Guard Recipe",
+      "cost": 1250
+    },
+    "shivas_guard": {
+      "name": "Shiva's Guard",
+      "cost": 4500,
+      "recipes": [
+        ["platemail", "splintmail", "chasm_stone", "recipe_shivas_guard"]
+      ]
+    },
+    "bloodstone": {
+      "name": "Bloodstone",
+      "cost": 4700,
+      "recipes": [
+        ["veil_of_discord", "soul_booster"]
+      ]
+    },
+    "recipe_sphere": {
+      "name": "Linken's Sphere Recipe",
+      "cost": 600
+    },
+    "sphere": {
+      "name": "Linken's Sphere",
+      "cost": 4800,
+      "recipes": [
+        ["pers", "ultimate_orb", "recipe_sphere"]
+      ]
+    },
+    "recipe_lotus_orb": {
+      "name": "Lotus Orb Recipe",
+      "cost": 250
+    },
+    "lotus_orb": {
+      "name": "Lotus Orb",
+      "cost": 3850,
+      "recipes": [
+        ["pers", "platemail", "energy_booster", "recipe_lotus_orb"]
+      ]
+    },
+    "recipe_meteor_hammer": {
+      "name": "Meteor Hammer Recipe",
+      "cost": 300
+    },
+    "meteor_hammer": {
+      "name": "Meteor Hammer",
+      "cost": 2750,
+      "recipes": [
+        ["kaya", "crown", "recipe_meteor_hammer"]
+      ]
+    },
+    "recipe_starforge": {
+      "name": "Starforge Recipe",
+      "cost": 450
+    },
+    "starforge": {
+      "name": "Starforge",
+      "cost": 6000,
+      "recipes": [
+        ["meteor_hammer", "ultimate_orb", "recipe_starforge"]
+      ]
+    },
+    "nullifier": {
+      "name": "Nullifier",
+      "cost": 4350,
+      "recipes": [
+        ["relic", "splintmail"]
+      ]
+    },
+    "recipe_aeon_disk": {
+      "name": "Aeon Disk Recipe",
+      "cost": 1200
+    },
+    "aeon_disk": {
+      "name": "Aeon Disk",
+      "cost": 3000,
+      "recipes": [
+        ["vitality_booster", "energy_booster", "recipe_aeon_disk"]
+      ]
+    },
+    "recipe_kaya": {
+      "name": "Kaya Recipe",
+      "cost": 550
+    },
+    "kaya": {
+      "name": "Kaya",
+      "cost": 2000,
+      "recipes": [
+        ["staff_of_wizardry", "robe", "recipe_kaya"]
+      ]
+    },
+    "trident": {
+      "name": "Trident",
+      "cost": 6001,
+      "recipes": [
+        ["kaya", "sange", "yasha", "recipe_trident"],
+        ["kaya_and_sange", "yasha", "recipe_trident"],
+        ["sange_and_yasha", "kaya", "recipe_trident"],
+        ["yasha_and_kaya", "sange", "recipe_trident"]
+      ]
+    },
+    "refresher_shard": {
+      "name": "Refresher Shard",
+      "cost": 1000
+    },
+    "recipe_spirit_vessel": {
+      "name": "Spirit Vessel Recipe",
+      "cost": 850
+    },
+    "spirit_vessel": {
+      "name": "Spirit Vessel",
+      "cost": 2725,
+      "recipes": [
+        ["urn_of_shadows", "diadem", "recipe_spirit_vessel"]
+      ]
+    },
+    "recipe_essence_distiller": {
+      "name": "Essence Distiller Recipe",
+      "cost": 150
+    },
+    "essence_distiller": {
+      "name": "Essence Distiller",
+      "cost": 1775,
+      "recipes": [
+        ["urn_of_shadows", "chainmail", "wizard_hat", "recipe_essence_distiller"]
+      ]
+    },
+    "vanguard": {
+      "name": "Vanguard",
+      "cost": 1700,
+      "recipes": [
+        ["vitality_booster", "ring_of_health"]
+      ]
+    },
+    "recipe_crimson_guard": {
+      "name": "Crimson Guard Recipe",
+      "cost": 625
+    },
+    "crimson_guard": {
+      "name": "Crimson Guard",
+      "cost": 3725,
+      "recipes": [
+        ["vanguard", "buckler", "helm_of_iron_will", "recipe_crimson_guard"]
+      ]
+    },
+    "recipe_blade_mail": {
+      "name": "Blade Mail Recipe",
+      "cost": 400
+    },
+    "blade_mail": {
+      "name": "Blade Mail",
+      "cost": 2350,
+      "recipes": [
+        ["broadsword", "splintmail", "recipe_blade_mail"]
+      ]
+    },
+    "soul_booster": {
+      "name": "Soul Booster",
+      "cost": 3000,
+      "recipes": [
+        ["point_booster", "vitality_booster", "energy_booster"]
+      ]
+    },
+    "recipe_eternal_shroud": {
+      "name": "Eternal Shroud Recipe",
+      "cost": 900
+    },
+    "recipe_consecrated_wraps": {
+      "name": "Consecrated Wraps Recipe",
+      "cost": 700
+    },
+    "consecrated_wraps": {
+      "name": "Consecrated Wraps",
+      "cost": 2600,
+      "recipes": [
+        ["vitality_booster", "shawl", "crown", "recipe_consecrated_wraps"]
+      ]
+    },
+    "recipe_crellas_crozier": {
+      "name": "Crella's Crozier Recipe",
+      "cost": 300
+    },
+    "crellas_crozier": {
+      "name": "Crella's Crozier",
+      "cost": 4800,
+      "recipes": [
+        ["ghost", "soul_booster", "recipe_crellas_crozier"]
+      ]
+    },
+    "rapier": {
+      "name": "Divine Rapier",
+      "cost": 5600,
+      "recipes": [
+        ["relic", "demon_edge"]
+      ]
+    },
+    "recipe_monkey_king_bar": {
+      "name": "Monkey King Bar Recipe",
+      "cost": 900
+    },
+    "monkey_king_bar": {
+      "name": "Monkey King Bar",
+      "cost": 5000,
+      "recipes": [
+        ["demon_edge", "blitz_knuckles", "quarterstaff", "recipe_monkey_king_bar"]
+      ]
+    },
+    "radiance": {
+      "name": "Radiance",
+      "cost": 4700,
+      "recipes": [
+        ["relic", "talisman_of_evasion"]
+      ]
+    },
+    "butterfly": {
+      "name": "Butterfly",
+      "cost": 5000,
+      "recipes": [
+        ["eagle", "talisman_of_evasion", "quarterstaff"]
+      ]
+    },
+    "recipe_greater_crit": {
+      "name": "Daedalus Recipe",
+      "cost": 1000
+    },
+    "greater_crit": {
+      "name": "Daedalus",
+      "cost": 5200,
+      "recipes": [
+        ["lesser_crit", "demon_edge", "recipe_greater_crit"]
+      ]
+    },
+    "recipe_basher": {
+      "name": "Skull Basher Recipe",
+      "cost": 825
+    },
+    "basher": {
+      "name": "Skull Basher",
+      "cost": 2875,
+      "recipes": [
+        ["mithril_hammer", "belt_of_strength", "recipe_basher"]
+      ]
+    },
+    "recipe_bfury": {
+      "name": "Battle Fury Recipe",
+      "cost": 400
+    },
+    "bfury": {
+      "name": "Battle Fury",
+      "cost": 3900,
+      "recipes": [
+        ["pers", "broadsword", "broadsword", "quelling_blade", "recipe_bfury"]
+      ]
+    },
+    "recipe_manta": {
+      "name": "Manta Style Recipe",
+      "cost": 1550
+    },
+    "manta": {
+      "name": "Manta Style",
+      "cost": 4550,
+      "recipes": [
+        ["yasha", "diadem", "recipe_manta"]
+      ]
+    },
+    "recipe_lesser_crit": {
+      "name": "Crystalys Recipe",
+      "cost": 200
+    },
+    "lesser_crit": {
+      "name": "Crystalys",
+      "cost": 2000,
+      "recipes": [
+        ["claymore", "blades_of_attack", "recipe_lesser_crit"]
+      ]
+    },
+    "recipe_dragon_lance": {
+      "name": "Dragon Lance Recipe",
+      "cost": 550
+    },
+    "dragon_lance": {
+      "name": "Dragon Lance",
+      "cost": 2000,
+      "recipes": [
+        ["blade_of_alacrity", "belt_of_strength", "recipe_dragon_lance"]
+      ]
+    },
+    "recipe_armlet": {
+      "name": "Armlet of Mordiggian Recipe",
+      "cost": 625
+    },
+    "armlet": {
+      "name": "Armlet of Mordiggian",
+      "cost": 2500,
+      "recipes": [
+        ["helm_of_iron_will", "gloves", "blades_of_attack", "recipe_armlet"]
+      ]
+    },
+    "invis_sword": {
+      "name": "Shadow Blade",
+      "cost": 3250,
+      "recipes": [
+        ["claymore", "blitz_knuckles", "shadow_amulet"]
+      ]
+    },
+    "recipe_silver_edge": {
+      "name": "Silver Edge Recipe",
+      "cost": 250
+    },
+    "silver_edge": {
+      "name": "Silver Edge",
+      "cost": 5700,
+      "recipes": [
+        ["invis_sword", "demon_edge", "recipe_silver_edge"]
+      ]
+    },
+    "sange_and_yasha": {
+      "name": "Sange and Yasha",
+      "cost": 4000,
+      "recipes": [
+        ["sange", "yasha"]
+      ]
+    },
+    "kaya_and_sange": {
+      "name": "Kaya and Sange",
+      "cost": 4000,
+      "recipes": [
+        ["kaya", "sange"]
+      ]
+    },
+    "yasha_and_kaya": {
+      "name": "Yasha and Kaya",
+      "cost": 4000,
+      "recipes": [
+        ["yasha", "kaya"]
+      ]
+    },
+    "satanic": {
+      "name": "Satanic",
+      "cost": 5050,
+      "recipes": [
+        ["reaver", "claymore", "lifesteal"]
+      ]
+    },
+    "recipe_mjollnir": {
+      "name": "Mjollnir Recipe",
+      "cost": 550
+    },
+    "mjollnir": {
+      "name": "Mjollnir",
+      "cost": 5500,
+      "recipes": [
+        ["maelstrom", "hyperstone", "recipe_mjollnir"]
+      ]
+    },
+    "skadi": {
+      "name": "Eye of Skadi",
+      "cost": 5900,
+      "recipes": [
+        ["ultimate_orb", "ultimate_orb", "orb_of_frost"]
+      ]
+    },
+    "recipe_sange": {
+      "name": "Sange Recipe",
+      "cost": 550
+    },
+    "sange": {
+      "name": "Sange",
+      "cost": 2000,
+      "recipes": [
+        ["ogre_axe", "belt_of_strength", "recipe_sange"]
+      ]
+    },
+    "recipe_helm_of_the_dominator": {
+      "name": "Helm of the Dominator Recipe",
+      "cost": 1125
+    },
+    "helm_of_the_dominator": {
+      "name": "Helm of the Dominator",
+      "cost": 2550,
+      "recipes": [
+        ["helm_of_iron_will", "crown", "recipe_helm_of_the_dominator"]
+      ]
+    },
+    "recipe_helm_of_the_overlord": {
+      "name": "Helm of the Overlord Recipe",
+      "cost": 300
+    },
+    "helm_of_the_overlord": {
+      "name": "Helm of the Overlord",
+      "cost": 5650,
+      "recipes": [
+        ["helm_of_the_dominator", "ultimate_orb", "recipe_helm_of_the_overlord"]
+      ]
+    },
+    "recipe_maelstrom": {
+      "name": "Maelstrom Recipe",
+      "cost": 900
+    },
+    "maelstrom": {
+      "name": "Maelstrom",
+      "cost": 2950,
+      "recipes": [
+        ["mithril_hammer", "gloves", "recipe_maelstrom"]
+      ]
+    },
+    "recipe_gungir": {
+      "name": "Gleipnir Recipe",
+      "cost": 300
+    },
+    "gungir": {
+      "name": "Gleipnir",
+      "cost": 4650,
+      "recipes": [
+        ["rod_of_atos", "point_booster", "chasm_stone", "recipe_gungir"]
+      ]
+    },
+    "desolator": {
+      "name": "Desolator",
+      "cost": 3500,
+      "recipes": [
+        ["mithril_hammer", "mithril_hammer", "blight_stone"]
+      ]
+    },
+    "recipe_yasha": {
+      "name": "Yasha Recipe",
+      "cost": 550
+    },
+    "yasha": {
+      "name": "Yasha",
+      "cost": 2000,
+      "recipes": [
+        ["blade_of_alacrity", "boots_of_elves", "recipe_yasha"]
+      ]
+    },
+    "mask_of_madness": {
+      "name": "Mask of Madness",
+      "cost": 1800,
+      "recipes": [
+        ["lifesteal", "quarterstaff"]
+      ]
+    },
+    "recipe_diffusal_blade": {
+      "name": "Diffusal Blade Recipe",
+      "cost": 1050
+    },
+    "diffusal_blade": {
+      "name": "Diffusal Blade",
+      "cost": 2500,
+      "recipes": [
+        ["blade_of_alacrity", "robe", "recipe_diffusal_blade"]
+      ]
+    },
+    "recipe_disperser": {
+      "name": "Disperser Recipe",
+      "cost": 800
+    },
+    "disperser": {
+      "name": "Disperser",
+      "cost": 6100,
+      "recipes": [
+        ["diffusal_blade", "eagle", "recipe_disperser"]
+      ]
+    },
+    "recipe_ethereal_blade": {
+      "name": "Ethereal Blade Recipe",
+      "cost": 900
+    },
+    "ethereal_blade": {
+      "name": "Ethereal Blade",
+      "cost": 5200,
+      "recipes": [
+        ["ultimate_orb", "ghost", "recipe_ethereal_blade"]
+      ]
+    },
+    "recipe_soul_ring": {
+      "name": "Soul Ring Recipe",
+      "cost": 350
+    },
+    "soul_ring": {
+      "name": "Soul Ring",
+      "cost": 805,
+      "recipes": [
+        ["ring_of_protection", "gauntlets", "gauntlets", "recipe_soul_ring"]
+      ]
+    },
+    "recipe_arcane_boots": {
+      "name": "Arcane Boots Recipe",
+      "cost": 325
+    },
+    "arcane_boots": {
+      "name": "Arcane Boots",
+      "cost": 1500,
+      "recipes": [
+        ["boots", "ring_of_basilius", "wizard_hat", "recipe_arcane_boots"]
+      ]
+    },
+    "recipe_octarine_core": {
+      "name": "Octarine Core Recipe",
+      "cost": 400
+    },
+    "octarine_core": {
+      "name": "Octarine Core",
+      "cost": 5100,
+      "recipes": [
+        ["soul_booster", "tiara_of_selemene", "recipe_octarine_core"]
+      ]
+    },
+    "orb_of_venom": {
+      "name": "Orb of Venom",
+      "cost": 350
+    },
+    "blight_stone": {
+      "name": "Orb of Blight",
+      "cost": 300
+    },
+    "orb_of_corrosion": {
+      "name": "Orb of Corrosion",
+      "cost": 880,
+      "recipes": [
+        ["orb_of_frost", "blight_stone", "slippers", "slippers"]
+      ]
+    },
+    "orb_of_frost": {
+      "name": "Orb of Frost",
+      "cost": 300
+    },
+    "recipe_falcon_blade": {
+      "name": "Falcon Blade Recipe",
+      "cost": 250
+    },
+    "falcon_blade": {
+      "name": "Falcon Blade",
+      "cost": 1125,
+      "recipes": [
+        ["blades_of_attack", "fluffy_hat", "sobi_mask", "recipe_falcon_blade"]
+      ]
+    },
+    "mage_slayer": {
+      "name": "Mage Slayer",
+      "cost": 3100,
+      "recipes": [
+        ["pers", "cloak", "blades_of_attack", "orb_of_venom"]
+      ]
+    },
+    "recipe_ancient_janggo": {
+      "name": "Drum of Endurance Recipe",
+      "cost": 525
+    },
+    "ancient_janggo": {
+      "name": "Drum of Endurance",
+      "cost": 1625,
+      "recipes": [
+        ["headdress", "belt_of_strength", "wind_lace", "recipe_ancient_janggo"]
+      ]
+    },
+    "boots_of_bearing": {
+      "name": "Boots of Bearing",
+      "cost": 4225,
+      "recipes": [
+        ["tranquil_boots", "ancient_janggo", "ring_of_tarrasque"]
+      ]
+    },
+    "recipe_solar_crest": {
+      "name": "Solar Crest Recipe",
+      "cost": 600
+    },
+    "solar_crest": {
+      "name": "Solar Crest",
+      "cost": 2575,
+      "recipes": [
+        ["pavise", "chainmail", "wind_lace", "recipe_solar_crest"]
+      ]
+    },
+    "recipe_pavise": {
+      "name": "Pavise Recipe",
+      "cost": 575
+    },
+    "pavise": {
+      "name": "Pavise",
+      "cost": 1250,
+      "recipes": [
+        ["wizard_hat", "fluffy_hat", "ring_of_protection", "recipe_pavise"]
+      ]
+    },
+    "smoke_of_deceit": {
+      "name": "Smoke of Deceit",
+      "cost": 50
+    },
+    "tome_of_knowledge": {
+      "name": "Tome of Knowledge",
+      "cost": 75
+    },
+    "recipe_veil_of_discord": {
+      "name": "Veil of Discord Recipe",
+      "cost": 350
+    },
+    "veil_of_discord": {
+      "name": "Veil of Discord",
+      "cost": 1700,
+      "recipes": [
+        ["voodoo_mask", "robe", "fluffy_hat", "recipe_veil_of_discord"]
+      ]
+    },
+    "recipe_devastator": {
+      "name": "Parasma Recipe",
+      "cost": 400
+    },
+    "devastator": {
+      "name": "Parasma",
+      "cost": 5975,
+      "recipes": [
+        ["witch_blade", "mystic_staff", "recipe_devastator"]
+      ]
+    },
+    "recipe_guardian_greaves": {
+      "name": "Guardian Greaves Recipe",
+      "cost": 1075
+    },
+    "guardian_greaves": {
+      "name": "Guardian Greaves",
+      "cost": 4350,
+      "recipes": [
+        ["arcane_boots", "mekansm", "recipe_guardian_greaves"]
+      ]
+    },
+    "recipe_rod_of_atos": {
+      "name": "Rod of Atos Recipe",
+      "cost": 250
+    },
+    "rod_of_atos": {
+      "name": "Rod of Atos",
+      "cost": 2250,
+      "recipes": [
+        ["staff_of_wizardry", "vitality_booster", "recipe_rod_of_atos"]
+      ]
+    },
+    "recipe_iron_talon": {
+      "name": "Iron Talon Recipe",
+      "cost": 125
+    },
+    "recipe_abyssal_blade": {
+      "name": "Abyssal Blade Recipe",
+      "cost": 1275
+    },
+    "abyssal_blade": {
+      "name": "Abyssal Blade",
+      "cost": 6150,
+      "recipes": [
+        ["basher", "dragon_lance", "recipe_abyssal_blade"]
+      ]
+    },
+    "recipe_heavens_halberd": {
+      "name": "Heaven's Halberd Recipe",
+      "cost": 425
+    },
+    "heavens_halberd": {
+      "name": "Heaven's Halberd",
+      "cost": 2400,
+      "recipes": [
+        ["ogre_axe", "helm_of_iron_will", "recipe_heavens_halberd"]
+      ]
+    },
+    "recipe_skypiercer": {
+      "name": "Skypiercer Recipe",
+      "cost": 300
+    },
+    "skypiercer": {
+      "name": "Skypiercer",
+      "cost": 6000,
+      "recipes": [
+        ["heavens_halberd", "sange", "talisman_of_evasion", "recipe_skypiercer"]
+      ]
+    },
+    "tranquil_boots": {
+      "name": "Tranquil Boots",
+      "cost": 900,
+      "recipes": [
+        ["boots", "wind_lace", "ring_of_regen"]
+      ]
+    },
+    "shadow_amulet": {
+      "name": "Shadow Amulet",
+      "cost": 900
+    },
+    "recipe_glimmer_cape": {
+      "name": "Glimmer Cape Recipe",
+      "cost": 800
+    },
+    "glimmer_cape": {
+      "name": "Glimmer Cape",
+      "cost": 2150,
+      "recipes": [
+        ["shadow_amulet", "shawl", "recipe_glimmer_cape"]
+      ]
+    },
+    "pocket_roshan": {
+      "name": "Pocket Roshan",
+      "cost": 1000
+    },
+    "recipe_trident": {
+      "name": "Trident Recipe",
+      "cost": 1
+    },
+    "harpoon": {
+      "name": "Harpoon",
+      "cost": 4700,
+      "recipes": [
+        ["echo_sabre", "dragon_lance"]
+      ]
+    },
+    "recipe_specialists_array": {
+      "name": "Specialist's Array Recipe",
+      "cost": 550
+    },
+    "specialists_array": {
+      "name": "Specialist's Array",
+      "cost": 2550,
+      "recipes": [
+        ["blade_of_alacrity", "broadsword", "recipe_specialists_array"]
+      ]
+    },
+    "recipe_hydras_breath": {
+      "name": "Hydra's Breath Recipe",
+      "cost": 1000
+    },
+    "hydras_breath": {
+      "name": "Hydra's Breath",
+      "cost": 5900,
+      "recipes": [
+        ["specialists_array", "dragon_lance", "orb_of_venom", "recipe_hydras_breath"]
+      ]
+    },
+    "chasm_stone": {
+      "name": "Chasm Stone",
+      "cost": 900
+    }
+  }
+}

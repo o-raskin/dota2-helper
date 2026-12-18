@@ -543,6 +543,61 @@ async function run() {
     assert.equal(savedAdvice.prompt, (await calls()).at(-1).prompt);
     assert.equal(savedAdvice.answer, answerText);
     assert(savedAdvice.elapsedMs >= 0);
+    // No player profile, game client or network required for the timing HUD.
+    await electron.evaluate(() => {
+      globalThis.fetch = async url => Response.json({ rows: decodeURIComponent(url).includes('p.hero_id = 97') ?
+        Array.from({ length: 10 }, (_, i) => ({ hero_id: 97, match_id: i + 1, start_time: 1795563544,
+          duration: 1800, lane_role: 3, partners: 1, partner_lh: 10, times: [300,600,900],
+          lh_t: [20,50,80], gold_t: [1500,4000,6450], xp_t: [1500,4400,7500],
+          purchase_log: [{ key: 'blink', time: 820 }] })) : [] });
+    });
+    await restarted.evaluate(() => window.draftDesk.updateState({ role: '3', matchType: 'ranked', autoAsk: false }));
+    await restarted.click('[data-view="timings"]');
+    await restarted.selectOption('#timing-hero', '97');
+    await restarted.locator('.tm-stats').waitFor();
+    await restarted.click('[data-timing="minute"][data-value="10"]');
+    assert.equal(await restarted.locator('.tm-stats button').first().locator('b').innerText(), '50');
+    await restarted.selectOption('#tm-own', 'ogre_axe');
+    await restarted.selectOption('#tm-own', 'mithril_hammer');
+    await restarted.click('[data-timing="threat"][data-value="orchid"]');
+    await restarted.locator('.tm-chain b', { hasText: 'Black King Bar' }).waitFor();
+    assert.match(await restarted.locator('.tm-buy-line').innerText(), /1450/);
+    await restarted.click('[data-timing="bought"]');
+    await restarted.locator('.tm-chain b', { hasText: 'Blink Dagger' }).waitFor();
+    assert.equal(await restarted.locator('[data-timing="remove"]').count(), 1);
+    await restarted.click('[data-timing="side"][data-value="left"]');
+    await restarted.click('[data-action="toggle-timing"]');
+    await restarted.waitForFunction(async () => (await window.draftDesk.getSnapshot()).state.timingOverlay);
+    await electron.evaluate(({ app }) => app.emit('fixture-gsi', {
+      map: { game_state: 'DOTA_GAMERULES_STATE_GAME_IN_PROGRESS', clock_time: 752 },
+      player: { team_name: 'dire', activity: 'playing', last_hits: 68, gpm: 383, xpm: 444 }, hero: { id: 97 }
+    }));
+    const hud = await until(() => electron.windows().find(win => win.url().endsWith('/timing.html')), 'No timing window');
+    await hud.locator('.tc-item').waitFor();
+    assert.match(await hud.locator('.tc-item').innerText(), /Blink Dagger[\s\S]*13:40/);
+    assert.match(await hud.locator('.tc-grid').innerText(), /68[\s\S]*К 15:00[\s\S]*80/);
+    assert.equal(await hud.evaluate(() => Boolean(window.draftDesk)), false);
+    assert.equal(await hud.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight), false);
+    assert.equal(await electron.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/timing.html')).isFocusable()), false);
+    await electron.evaluate(({ app }) => app.emit('fixture-gsi', {
+      map: { game_state: 'DOTA_GAMERULES_STATE_GAME_IN_PROGRESS', clock_time: 753 },
+      player: { team_name: 'dire', activity: 'playing', last_hits: 68, gpm: 383, xpm: 444, gold: 1250 }, hero: { id: 97 },
+      items: { slot0: { name: 'item_ogre_axe' }, stash0: { name: 'item_mithril_hammer' } }
+    }));
+    await hud.locator('.tc-buy').waitFor();
+    await electron.evaluate(({ app }) => app.emit('fixture-timing-picker'));
+    await hud.locator('[data-key="orchid"][aria-pressed="false"]').click();
+    await hud.locator('[data-key="orchid"][aria-pressed="true"]').waitFor();
+    await hud.locator('[data-key="close"]').click();
+    await hud.locator('.tc-next').waitFor();
+    assert.match(await hud.locator('.tc-next').innerText(), /Black King Bar[\s\S]*1450[\s\S]*200/);
+    assert.equal(await hud.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight), false);
+    await electron.evaluate(({ app }) => app.emit('fixture-gsi', { map: { game_state: 'DOTA_GAMERULES_STATE_POST_GAME' } }));
+    assert.equal((await restarted.evaluate(() => window.draftDesk.getSnapshot())).timings.status, 'idle');
+    assert.deepEqual((await restarted.evaluate(() => window.draftDesk.getSnapshot())).timings.enemies, []);
+    assert.equal(await electron.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/timing.html')).isVisible()), false);
     console.log('Desktop smoke passed: hero and opponent selection, ranked patch sample, draft advice and history, Codex account and model picker, compact layout, and restart persistence.');
   } finally { if (electron) await electron.close(); }
 }

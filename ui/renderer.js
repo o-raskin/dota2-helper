@@ -1,5 +1,6 @@
 import { loadFonts, heroFocus, rationale, releaseMessage } from './presentation.js';
 import { translateControls, localizedLabel } from './locale.js';
+import { createTimingsView } from './timings.js';
 const api = window.draftDesk;
 void loadFonts(api);
 const app = document.querySelector('#app');
@@ -134,7 +135,7 @@ function render() {
     <header class="topbar">
       <button type="button" class="brand" data-action="view" data-view="draft" aria-label="Draft Desk"><img class="phoenix" src="./assets/app.svg" alt=""><span>Draft <b>Desk</b></span></button>
       <nav class="navigation" aria-label="Main navigation">
-        ${navItem('draft', t('Draft board','Драфт'))}${navItem('pool', t('Hero pool','Пул'))}
+        ${navItem('draft', t('Draft board','Драфт'))}${navItem('timings', t('Timings','Тайминги'))}${navItem('pool', t('Hero pool','Пул'))}
         <button type="button" class="nav-button" data-action="advice-history">${t('Advice history','История')}</button>
         ${navItem('connections', t('Connections','Настройки'))}
       </nav>
@@ -144,7 +145,7 @@ function render() {
         <button type="button" class="mini-toggle${snapshot.integration.miniOpen ? ' on' : ''}" data-action="toggle-mini" aria-pressed="${!!snapshot.integration.miniOpen}" title="Ctrl + Shift + F8 · Alt + 1…5">${icon('monitor')}${t('Mini window','Мини-окно')}</button>
       </div>
     </header>
-    <main class="page">${activeView === 'draft' ? draftView() : activeView === 'pool' ? poolView() : connectionsView()}</main>
+    <main class="page">${activeView === 'draft' ? draftView() : activeView === 'pool' ? poolView() : activeView === 'timings' ? timingsView.view(snapshot) : connectionsView()}</main>
     <footer class="statusbar"><div class="statusbar-left"><button type="button" class="statusbar-item" data-action="view" data-view="connections"><span class="status-dot${snapshot.integration?.gsi?.lastReceivedAt ? ' live' : ''}"></span>${esc(gsiLabel())}</button><span class="divider">/</span><span>${poolCount} ${t('in pool','в пуле')}</span><span class="divider">/</span><span>${snapshot.store?.matches ? `${numberLabel(snapshot.store.matches)} ${t('matches','матчей')} · ${esc(dateLabel(snapshot.store.updatedAt))}` : t('Waiting for statistics','Ожидание статистики')}</span></div><span>ChatGPT　Ctrl + Shift + D　　 ${t('Mini','Мини')}　Ctrl + Shift + F8</span></footer>
   </div>`;
   // A new reading of the clock should not interrupt a click, selection or open dropdown.
@@ -1045,12 +1046,24 @@ function pointerRectangle(pointer) {
   return { x: Math.min(pointer.start.x, pointer.current.x), y: Math.min(pointer.start.y, pointer.current.y), width: Math.abs(pointer.start.x - pointer.current.x), height: Math.abs(pointer.start.y - pointer.current.y) };
 }
 
+
+const timingsView = createTimingsView({ api, render, update, esc, t, icon, button, toggle, imageHtml });
 async function handleAction(event) {
+  const timing = event.target.closest('[data-timing]');
+  if (timing) return timingsView.action(timing.dataset.timing, timing.dataset.value);
   const target = event.target.closest('[data-action]');
   if (!target || target.disabled) return;
   const action = target.dataset.action;
   if (action === 'view') { if (target.dataset.view === 'connections') connectionGroup = 'all'; activeView = target.dataset.view; render(); window.scrollTo(0, 0); return; }
   if (action === 'connection-tab') { connectionGroup = target.dataset.group; render(); return; }
+  if (action === 'toggle-timing') return update({ timingOverlay: !snapshot.state.timingOverlay });
+  if (action === 'retry-timings') return timingsView.action('retry');
+  if (action === 'timing-feed') {
+    connectionGroup = 'game'; activeView = 'connections';
+    render();
+    app.querySelector('[data-action="install-gsi"]')?.closest('.connection-card')?.scrollIntoView({ block: 'center' });
+    return;
+  }
   if (action === 'language') { await update({ uiLocale: t('ru', 'en') }); return; }
   if (action === 'inspect') {
     const id = Number(target.dataset.id);
@@ -1395,6 +1408,9 @@ document.addEventListener('change', event => {
   if (reasoning) update({ [reasoning[0]]: target.value });
   if (target.id === 'draft-mode') update({ matchType: target.value });
   if (target.id === 'draft-side') update({ side: target.value });
+  if (target.id === 'timing-hero') timingsView.action('hero', target.value);
+  if (target.id === 'timing-role') timingsView.action('role', target.value);
+  if (target.id === 'tm-own') timingsView.action('own', target.value);
   if (target.id === 'vision-confirm-fixed' && modal?.type === 'vision') { modal.confirmedFixed = target.checked; renderModal(); }
   if (target.dataset.calibrationField && modal?.type === 'vision') {
     const box = modal.anchors[modal.activeAnchor];

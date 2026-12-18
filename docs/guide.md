@@ -189,6 +189,32 @@ It sends authenticated local updates to `http://127.0.0.1:49732/gsi`. Add **`-ga
 
 If port 49732 is already used by another instance or tool, close the conflict and restart Draft Desk. To disable the integration, close Draft Desk and remove only `gamestate_integration_draftdesk.cfg` from the path above; remove the launch option too if no other tools need it.
 
+## In-game timings
+
+**Timings** works before a match without a Steam profile, screen capture or ChatGPT. Pick a hero, choose a position, then select a metric and a five-minute checkpoint. The chart shows the median and the 25th to 75th percentiles. Selecting a purchase highlights its five-minute interval. Several different builds can appear together.
+
+**In-game overlay** is off by default. Enable it, choose the left or right edge and configure [GSI](#optional-dota-game-state-feed). Use Borderless Window. The panel appears on the display containing your pointer when data arrives. Clicks pass through to Dota except while the enemy item picker is open. Use **Ctrl + Shift + F9** during play to hide or restore it for that match. Select **Turbo** on the draft board for Turbo games to suppress standard timings.
+
+The live panel uses the hero, game clock, last hits, GPM and XPM from your local player feed and the position from the draft. The hero and role selectors on the Timings page only change the preview. The game clock controls advancement, including pauses. With inventory enabled the purchase plan can continue after the last supported checkpoint. The panel closes at match end or after 22 seconds without a valid update.
+
+The timing request sends a hero ID and patch start to [OpenDota Explorer](https://www.opendota.com/explorer). It uses up to 300 recent parsed league games in Captains Mode or All Pick lasting at least 15 minutes. The sample is separate from the ranked draft statistics. Reports stay in memory for up to three hours. The app reads available item icons from your local Dota installation.
+
+Solo mid is estimated as position 2. On a two-player side lane, the higher last-hit count at 10:00 identifies the presumed core. Ties and uncertain lanes count only toward **All roles**. When the draft position has no usable sample, the overlay labels the broader hero sample **All roles**. Each checkpoint from 5 to 60 minutes needs at least eight games that reached it with data. GPM and XPM use cumulative gold and XP divided by elapsed minutes.
+
+In **Frequent purchases**, item times are medians among first-time buyers after the horn. The percentage uses games with purchase logs as its denominator. The list covers selected equipment bought in at least eight games and 20% of those logs. If inventory is unavailable, a nearby common purchase may appear as **Stats**.
+
+### Purchase plan
+
+Before a match, select the hero, role and minute in **Timings**. Add items or components under **Owned** and click one to remove it. **Mark complete** replaces the parts used by the first suggestion with the finished item. **Reset preview** also clears the simulated enemy marks.
+
+During play the app reads the local player's inventory, backpack, stash and available gold from GSI. A missing inventory feed leaves the manual example separate from play. For an older configuration, use **Enable inventory in GSI** and restart Dota. This adds the `items` section only to an unchanged Draft Desk template with matching port and token. A custom configuration stays untouched.
+
+Each game votes once for the next eligible item after the latest matching purchase. The planner prefers games with more matching equipment when at least eight are available. It skips owned items, conflicting boots and outdated purchases, then gives weight to components already owned. The winning branch supplies the games for the next step, up to three purchases. At least three votes in a set of eight or more games are required. The fraction is the number of votes out of the games considered. The time is the median of that step's votes when at least eight support it and the estimate keeps the sequence in order. These are buying patterns. The app does not estimate how much an item would improve your win rate.
+
+**Ctrl + Shift + F10** opens the enemy item picker in the overlay. Select what you saw, then close the picker with the shortcut or ×. It also closes after 12 seconds without a selection. The same marks are available in **Timings** for your current hero. Enemy equipment is entered manually and cleared between matches. Repeating a selection removes it. For example, marking Glimmer Cape can put Dust first. Once you have Dust or a Gem, the planner checks the remaining threats and the usual build. A **Counter** is a rule based on your hero, position and current items. Only one uncovered threat takes priority at a time.
+
+The purchase calculation runs locally. The planner keeps current inventories and enemy marks in memory. Its public data requests contain no live purchases or marked threats. For the bundled patch, `data/shop.json` supplies item costs and recipes. On another patch the app requests [OpenDota item data](https://api.opendota.com/api/constants/items) and [Valve recipes](https://www.dota2.com/datafeed/itemlist?language=english). It checks part costs including paid recipes and accounts for alternate combinations such as Power Treads.
+
 ## Data, settings, and privacy
 
 - **Hero metadata:** 128 heroes bundled from [OpenDota dotaconstants](https://github.com/odota/dotaconstants). See `data/sources.json` for retrieval time and content hash, and `data/OPENDOTA-LICENSE.txt` for its MIT license. On startup the app checks OpenDota for new heroes and caches the list and any missing portraits, so a newly released hero appears without an app update. `pnpm refresh:heroes` refreshes the bundled catalogue. A retrieval date does not establish the current game patch.

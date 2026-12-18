@@ -63,6 +63,20 @@ The output goes to `release\Draft Desk-win32-x64\`. Once built, you can also lau
 > [!TIP]
 > For live drafts, choose your side and enable **Screen recognition**. Use **Borderless Window** in Dota to keep the mini window visible. Correct a missed slot manually. For repeat misses, try **Calibrate**.
 
+## Timings during play
+
+Open **Timings**, choose a hero and position, then click a minute or item to explore last hits, gold per minute and XP per minute. The graph shows the median and the middle 50% of results from parsed OpenDota league games on this patch. Each checkpoint needs at least eight games.
+
+Enable **Timings → In-game overlay**, choose a screen edge and [set up GSI](docs/guide.md#optional-dota-game-state-feed). Use **Borderless Window**. The panel follows your own hero and draft position, passes clicks to Dota and compares your current numbers to the next five-minute checkpoint. Press **Ctrl + Shift + F9** to hide or restore it during a match. [How timings work](docs/guide.md#in-game-timings)
+
+### Purchase plan
+
+In **Timings**, choose a hero, role and minute, add the items you own and mark equipment you saw on enemies. **Mark complete** replaces the required components with the finished item. During play, GSI supplies your inventory, backpack, stash and gold. If the page offers **Enable inventory in GSI**, click it and restart Dota.
+
+The plan shows up to three purchases, the next component and how much gold you still need. The fraction counts how often the item was the next eligible purchase in similar games. A time appears when at least eight games support that step.
+
+Press **Ctrl + Shift + F10** to manually mark any of 15 enemy items. Click again to unmark. The picker closes with the same shortcut, its close button or after 12 seconds of inactivity. Marks clear at match end. **Counter** identifies a situational rule using your role and equipment. [How the plan works](docs/guide.md#purchase-plan)
+
 ## Tracking bans
 
 Enable **Screen recognition** before hero selection. Draft Desk reads bans from GSI when available. It also checks the visible chat area using local Windows OCR. English and Russian system announcements need two matching frames. Ban suggestions and counts of random bans are ignored.
@@ -95,6 +109,8 @@ Play **Ranked**, **Unranked**, **Turbo** or **Vs bots**. Bot advice considers op
 | Action | Keys |
 | --- | --- |
 | Show or hide the mini window | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F8</kbd> |
+| Hide or restore the enabled timing overlay during play | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F9</kbd> |
+| Mark enemy items or close the picker | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F10</kbd> |
 | Change position while it's visible | <kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>5</kbd> or <kbd>Alt</kbd> + <kbd>0</kbd> for any |
 | Ask ChatGPT when signed in | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> |
 

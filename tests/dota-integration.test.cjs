@@ -105,14 +105,38 @@ test('explicit GSI setup creates a localhost-only config and is idempotent', asy
     assert.match(config, /http:\/\/127\.0\.0\.1:39182\/gsi"/);
     assert.match(config, /"token" "test_abcdefghijklmnop0123456789"/);
     assert.match(config, /"draft" "1"/);
+    assert.match(config, /"items" "1"/);
     const status = await getGsiConfigStatus(installation, { port: 39182, token });
     assert.equal(status.configured, true);
+    assert.equal(status.itemsEnabled, true);
     assert.equal(status.tokenMatches, true);
     assert.equal(status.portMatches, true);
     assert.equal(status.token, undefined);
     assert.equal((await installGsiConfig(installation, { port: 39182, token })).created, false);
     await assert.rejects(installGsiConfig(installation, { port: 39182, token: 'different_abcdefghijklmnop' }), /left unchanged/);
     assert.equal(await fs.readFile(result.path, 'utf8'), config);
+  });
+});
+
+test('inventory setup only upgrades an exact legacy template with matching credentials', async () => {
+  await withSteamTree(async options => {
+    const installation = await locateDotaInstall(options);
+    const auth = { port: 39182, token: 'test_abcdefghijklmnop0123456789' };
+    const result = await installGsiConfig(installation, auth);
+    const config = await fs.readFile(result.path, 'utf8');
+    const legacy = config.replace('        "items" "1"\n', '');
+    await fs.writeFile(result.path, legacy);
+    assert.equal((await getGsiConfigStatus(installation, auth)).itemsEnabled, false);
+    await assert.rejects(installGsiConfig(installation, { ...auth, port: 39183 }), /left unchanged/);
+    assert.equal(await fs.readFile(result.path, 'utf8'), legacy);
+    const upgrade = await installGsiConfig(installation, auth);
+    assert.equal(upgrade.upgraded, true);
+    assert.equal(upgrade.itemsEnabled, true);
+    assert.equal(await fs.readFile(result.path, 'utf8'), config);
+    const custom = legacy.replace('15.0', '18.0');
+    await fs.writeFile(result.path, custom);
+    await assert.rejects(installGsiConfig(installation, auth), /left unchanged/);
+    assert.equal(await fs.readFile(result.path, 'utf8'), custom);
   });
 });
 

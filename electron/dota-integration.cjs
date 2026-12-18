@@ -251,7 +251,7 @@ function gsiDetails(text) {
   const port = address ? Number(address[1]) : NaN;
   const token = root.auth?.token;
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || typeof token !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(token)) return null;
-  return { port, token };
+  return { port, token, itemsEnabled: root.data?.items === '1' };
 }
 
 /** Detect this app's config only. The auth secret is deliberately not returned. */
@@ -262,7 +262,7 @@ async function getGsiConfigStatus(installation, expected = {}) {
     const { text } = await readBounded(filePath, 16 * 1024);
     const details = gsiDetails(text);
     if (!details) return { configured: false, exists: true, path: filePath, launchOption: GSI_LAUNCH_OPTION, reason: 'An existing file is not a valid DraftDesk configuration.' };
-    const status = { configured: true, exists: true, path: filePath, launchOption: GSI_LAUNCH_OPTION, port: details.port };
+    const status = { configured: true, exists: true, path: filePath, launchOption: GSI_LAUNCH_OPTION, port: details.port, itemsEnabled: details.itemsEnabled };
     if (expected.token !== undefined) status.tokenMatches = details.token === expected.token;
     if (expected.port !== undefined) status.portMatches = details.port === expected.port;
     return status;
@@ -272,10 +272,8 @@ async function getGsiConfigStatus(installation, expected = {}) {
   }
 }
 
-/** Explicit opt-in only: create this app's uniquely named config with wx.
- * Never overwrite an existing file and never change Steam launch options.
- * The caller must display the required launch option for the user to set.
- */
+/** Explicit setup only. Only our exact legacy template with the same credentials
+ * can be upgraded. Never change a custom file or Steam launch options. */
 async function installGsiConfig(installation, { port, token } = {}) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('GSI port must be an integer between 1024 and 65535.');
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(token)) throw new Error('GSI token must contain 16–128 letters, numbers, underscores, or hyphens.');
@@ -291,14 +289,26 @@ async function installGsiConfig(installation, { port, token } = {}) {
   await fs.mkdir(targetDirectory, { recursive: true });
   const targetRealPath = await fs.realpath(targetDirectory);
   if (!targetRealPath.startsWith(gameDirectory + path.sep)) throw new Error('GSI directory points outside the Dota game directory.');
-  const configuration = `${GSI_OWNER}\n"DraftDesk"\n{\n    "uri" "http://127.0.0.1:${port}/gsi"\n    "timeout" "5.0"\n    "buffer" "0.1"\n    "throttle" "0.25"\n    "heartbeat" "15.0"\n    "auth"\n    {\n        "token" "${token}"\n    }\n    "data"\n    {\n        "provider" "1"\n        "map" "1"\n        "player" "1"\n        "hero" "1"\n        "draft" "1"\n    }\n}\n`;
+  const configuration = `${GSI_OWNER}\n"DraftDesk"\n{\n    "uri" "http://127.0.0.1:${port}/gsi"\n    "timeout" "5.0"\n    "buffer" "0.1"\n    "throttle" "0.25"\n    "heartbeat" "15.0"\n    "auth"\n    {\n        "token" "${token}"\n    }\n    "data"\n    {\n        "provider" "1"\n        "map" "1"\n        "player" "1"\n        "hero" "1"\n        "items" "1"\n        "draft" "1"\n    }\n}\n`;
   try {
     await fs.writeFile(filePath, configuration, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-    return { configured: true, path: filePath, launchOption: GSI_LAUNCH_OPTION, created: true };
+    return { configured: true, path: filePath, launchOption: GSI_LAUNCH_OPTION, created: true, itemsEnabled: true };
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
     const status = await getGsiConfigStatus(installation, { port, token });
-    if (status.configured && status.tokenMatches && status.portMatches) return { configured: true, path: filePath, launchOption: GSI_LAUNCH_OPTION, created: false };
+    if (status.configured && status.tokenMatches && status.portMatches) {
+      if (status.itemsEnabled) return { ...status, created: false };
+      const legacy = configuration.replace('        "items" "1"\n', '');
+      if ((await fs.lstat(filePath)).isFile() && await fs.readFile(filePath, 'utf8') === legacy) {
+        const temp = filePath + '.' + crypto.randomUUID() + '.tmp';
+        await fs.writeFile(temp, configuration, { flag: 'wx', mode: 0o600 });
+        try {
+          if (await fs.readFile(filePath, 'utf8') !== legacy) throw new Error('Game feed changed during setup.');
+          await fs.rename(temp, filePath);
+        } finally { await fs.unlink(temp).catch(() => {}); }
+        return { ...status, itemsEnabled: true, created: false, upgraded: true };
+      }
+    }
     throw new Error('A different GSI configuration already exists at the DraftDesk path. It was left unchanged.');
   }
 }

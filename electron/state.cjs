@@ -70,6 +70,8 @@ function cleanState(input = {}, heroes = []) {
     // The always-on-top mini window: whether you want it during drafts, and where you left it.
     miniWindow: input.miniWindow === true,
     autoMini: input.autoMini !== false,
+    timingOverlay: input.timingOverlay === true,
+    timingSide: input.timingSide === 'left' ? 'left' : 'right',
     miniPosition: [input.miniPosition?.x, input.miniPosition?.y].every(value => Number.isInteger(value) && Math.abs(value) <= 100000)
       ? { x: input.miniPosition.x, y: input.miniPosition.y } : null,
     categoryRoles, heroRoles, dismissedInsights, banList,

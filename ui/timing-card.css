@@ -1,0 +1,66 @@
+.timing-overlay { margin: 0; overflow: hidden; user-select: none; }
+.timing-card, .timing-card * { box-sizing: border-box; }
+.timing-card {
+  width: 304px; height: 166px; overflow: hidden; flex: none;
+  font: 14px/1 "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;
+  color: #f4f9ff; text-shadow: 0 1px 3px #000;
+  background: linear-gradient(110deg,#243643,#0d141c 75%);
+  border: 1px solid #667987; border-top: 2px solid #9fe8e0;
+  box-shadow: inset 0 0 0 1px #05090e;
+}
+.timing-card b, .timing-card strong { white-space: nowrap; font-weight: 650; }
+.timing-card small { color: #bccddd; font-size: 12px; }
+.tc-head, .tc-item { display: flex; align-items: center; }
+.tc-head { height: 47px; padding-right: 11px; border-bottom: 1px solid #ffffff29; background: #40596e40; }
+.tc-head img { width: 70px; height: 46px; object-fit: cover; mask-image: linear-gradient(90deg,#000 64%,transparent); }
+.tc-head div { flex: 1; min-width: 0; }
+.tc-head b, .tc-item b { display: block; overflow: hidden; text-overflow: ellipsis; }
+.tc-head b { font-size: 16px; padding-bottom: 4px; }
+.tc-head small { font-size: 11px; display: block; white-space: nowrap; }
+.tc-head strong { font-size: 15px; color: #a5eee7; }
+.tc-grid {
+  height: 79px; display: grid; align-items: center; text-align: center;
+  grid-template-columns: 67px 80px 1fr 1fr; grid-template-rows: 21px 23px 26px;
+  padding: 4px 6px;
+}
+.tc-grid span { color: #b6c7d5; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; font-weight: 600; }
+.tc-grid > :nth-child(4n + 1) { text-align: left; padding-left: 6px; font-size: 13px; }
+.tc-grid strong { color: #9ff1de; font-size: 17px; }
+.tc-grid b { font-size: 16px; }
+.tc-grid .tc-sparse { grid-column: 1 / -1; }
+.tc-item {
+  gap: 8px; height: 37px; padding: 0 10px; border-top: 1px solid #edbf694a;
+  background: linear-gradient(90deg,#6350334f,#191814);
+}
+.tc-item img, .timing-gem { width: 34px; height: 25px; object-fit: cover; box-shadow: 0 0 0 1px #95825c; }
+.timing-gem { display: inline-grid; place-items: center; color: #ffda86; background: #252016; }
+.tc-item b { flex: 1; font-size: 13px; }
+.tc-item strong { color: #ffda86; font-size: 15px; }
+.timing-card.with-plan { height: 222px; }
+.tc-buy { border-top: 1px solid #ecd49e66; background: linear-gradient(110deg,#393122,#181816); padding: 6px 10px; }
+.tc-next, .tc-after, .tc-picker header { display: flex; align-items: center; gap: 7px; }
+.tc-next img, .tc-picker img { width: 42px; height: 31px; object-fit: cover; box-shadow: 0 0 0 1px #b79c67; }
+.tc-next > div { flex: 1; min-width: 0; }
+.tc-next b, .tc-next small, .tc-reason { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-next b { margin-bottom: 4px; }
+.tc-next strong, .tc-next small { color: #ffda86; }
+.tc-next small { font-size: 11.5px; display: flex; gap: 3px; }
+.tc-next small span { overflow: hidden; text-overflow: ellipsis; }
+.tc-reason { font-size: 12px; line-height: 23px; color: #e2e9f5; }
+.tc-after { height: 27px; padding-top: 4px; border-top: 1px solid #ffffff1f; }
+.tc-after small:last-child { margin-left: auto; font-size: 11px; }
+.tc-after img, .tc-after .timing-gem { width: 27px; height: 20px; }
+.tc-end { line-height: 56px; text-align: center; font-size: 13px; }
+.tc-picker {
+  background: linear-gradient(135deg,#2c404b,#111a22); color: #f7fcff;
+  font: 600 14px/1.1 "Segoe UI",sans-serif; padding: 6px 7px; border: 1px solid #9bacb7;
+  box-sizing: border-box; height: 250px;
+}
+.tc-picker header { justify-content: space-between; padding: 0 5px 4px; }
+.tc-picker button { cursor: pointer; padding: 0; color: inherit; background: #10182096; border: 1px solid #ffffff20; }
+.tc-picker header button { height: 24px; width: 28px; font-size: 18px; }
+.tc-picker > div { display: grid; grid-template-columns: repeat(5,1fr); gap: 4px; }
+.tc-picker > div button { display: grid; place-items: center; height: 59px; padding-top: 4px; font-size: 11px; }
+.tc-picker button:hover { background: #3d5d71; }
+.tc-picker button[aria-pressed=true] { background: #13524b; color: #b7ffe7; border-color: #8affd8; box-shadow: inset 0 -2px #8affd8; }
+.tc-picker small { display: block; text-align: center; font-size: 11px; color: #bdcada; margin-top: 8px; }

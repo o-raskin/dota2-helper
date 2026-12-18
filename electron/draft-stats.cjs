@@ -84,6 +84,26 @@ async function fetchMatchDetails(matchId) {
   return json(`${API}/matches/${matchId}`, 'OpenDota match', 8000);
 }
 
+// Explorer's parsed player timelines are a separate league sample. The large
+// public_matches table used for the draft has no per-minute player stats.
+async function fetchTimingRows(heroId, since) {
+  if (!Number.isSafeInteger(heroId) || heroId < 1 || !Number.isSafeInteger(since) || since < 1) {
+    throw new Error('Invalid timing query.');
+  }
+  return explorer(`SELECT m.match_id, m.start_time, m.duration, p.hero_id, p.lane_role,
+      p.times, p.lh_t, p.gold_t, p.xp_t, p.purchase_log, lane.partners, lane.partner_lh
+    FROM matches m JOIN player_matches p USING (match_id)
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS partners, max(q.lh_t[array_position(q.times,600)]) AS partner_lh
+      FROM player_matches q WHERE q.match_id = p.match_id AND q.player_slot <> p.player_slot
+        AND (q.player_slot < 128) = (p.player_slot < 128) AND q.lane_role = p.lane_role
+    ) lane
+    WHERE m.start_time >= ${since} AND m.duration >= 900 AND m.leagueid > 0
+      AND m.game_mode IN (2,22) AND m.radiant_win IS NOT NULL AND p.hero_id = ${heroId}
+      AND p.times IS NOT NULL AND p.lh_t IS NOT NULL AND p.gold_t IS NOT NULL AND p.xp_t IS NOT NULL
+    ORDER BY m.match_id DESC LIMIT 300`, 'OpenDota league timings', 15000);
+}
+
 async function fetchLiveMatches() {
   const rows = await json(`${API}/live`, 'OpenDota live games', 4500);
   return Array.isArray(rows) ? rows : [];
@@ -363,7 +383,7 @@ function buildMeta(table, { patch, rankTier = null, fetchedAt = null, minBandMat
     sourceUrl: EXPLORER_URL, fetchedAt, totalMatches: all.matches, allHeroes: all.heroes, ...base };
 }
 
-module.exports = { fetchHistory, fetchMatchDetails, fetchLiveMatches, fetchOpponentHistory, fetchVsRecords, fetchPatch, fetchHeroAggregates, fetchPlayer, fetchHeroTotals,
+module.exports = { fetchHistory, fetchMatchDetails, fetchTimingRows, fetchLiveMatches, fetchOpponentHistory, fetchVsRecords, fetchPatch, fetchHeroAggregates, fetchPlayer, fetchHeroTotals,
   topUpStore, buildMeta, planCursors, idAtTime, summarizeMatches, recentRankedHistory, summarizeHistory, rankedAllPick, MIN_META_MATCHES };
 const { accountIdFromProfile } = require('../core/opponents.cjs');
 const { createMatchTable, recordFromRow, rankBand } = require('../core/match-table.cjs');

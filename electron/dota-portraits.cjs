@@ -205,4 +205,30 @@ async function readPortraitVariants(installation, heroes, { decodePng } = {}) {
   return result;
 }
 
-module.exports = { readPortraitVariants, decodeTexture, vpkEntries };
+// Use the same read-only texture path for the small item images in the HUD.
+// Index the archive once and decode only items present in a timing report.
+function createItemIcons(installation, nativeImage) {
+  const directory = installation?.gamePath && path.join(installation.gamePath, 'pak01_dir.vpk');
+  const cache = new Map();
+  let listing;
+  async function read(key) {
+    if (!directory || !/^[a-z0-9_]+$/.test(key)) return null;
+    listing ||= vpkEntries(directory, 'panorama/images/items', 'vtex_c', name => name.endsWith('_png'));
+    const { entries, dataStart } = await listing;
+    const entry = entries.find(row => row.name === key + '_png');
+    if (!entry) return null;
+    const decoded = decodeTexture(await entryData(directory, dataStart, entry), buffer => {
+      const image = nativeImage.createFromBuffer(buffer);
+      return { ...image.getSize(), data: image.toBitmap() };
+    });
+    if (!decoded) return null;
+    const { width, height, data } = decoded;
+    return nativeImage.createFromBitmap(data, { width, height }).resize({ width: 64 }).toDataURL();
+  }
+  return key => {
+    if (!cache.has(key)) cache.set(key, read(key).catch(() => null));
+    return cache.get(key);
+  };
+}
+
+module.exports = { readPortraitVariants, decodeTexture, vpkEntries, createItemIcons };
