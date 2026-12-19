@@ -800,7 +800,7 @@ function buildBrief(state, heroes, context = {}) {
   const scope = meta ? `Numbers: patch ${meta.patch}, ${meta.scope?.label || 'all ranks'}, ${count(meta.matches)} ranked matches.` +
     (meta.newest ? ` Through ${dateOnly(meta.newest)} UTC.` : '') +
     (meta.windows ? ' Base and 3d/7d WR span positions. Pick Δ vs prior 3d.' : '') +
-    (meta.position && draft.role !== 'any' ? ' Pos WR = STRATZ all ranks.' : '') +
+    (meta.position && draft.role !== 'any' ? ` Pos WR = STRATZ ${meta.position.label || 'all ranks'}.` : '') +
     (meta.high && draft.role !== 'any' ? ` Imm = DotaTrack Immortal (${meta.high.days}d across patches). %/games.` : '') : 'No patch numbers are available yet; do not invent any.';
   const legend = 'vs/with = points above (+) or below (-) what the two heroes’ own win rates predict, already pulled toward 0 for small samples; whole-match results, not lanes. me = my ranked games on it in the last year.';
   const honesty = 'Do not invent statistics or patch changes; say when unsure.';

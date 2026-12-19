@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, clipboard, nativeImage, nativeTheme, globalShortcut, dialog, shell, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, clipboard, nativeImage, nativeTheme, globalShortcut, dialog, shell, screen, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -17,6 +17,8 @@ const { DEFAULT_STATE, cleanState, stateFromLayout, applyHeroRoles, defaultCateg
 const { createHeroCatalog } = require('./hero-catalog.cjs');
 const { createMatchStore } = require('./match-store.cjs');
 const { fetchFeeds, isUsable } = require('./position-feeds.cjs');
+const { createStratz, bracketFor, cleanToken, BRACKETS } = require('./stratz.cjs');
+const { createDiskCache } = require('./disk-cache.cjs');
 const { createDraftTrace } = require('./draft-trace.cjs');
 const { readPortraitVariants, createItemIcons } = require('./dota-portraits.cjs');
 const { createTimingReports, createTimingFeed, shoppingPlan } = require('./timings.cjs');
@@ -25,6 +27,7 @@ const { createTimingWindow } = require('./timing-window.cjs');
 const { discoverHeroLayouts, parseHeroLayout, getGsiConfigStatus, installGsiConfig, gsiLaunchOptionSet } = require('./dota-integration.cjs');
 const { startGsiServer, parseGsiDraft, parseGsiPlayer } = require('./gsi.cjs');
 const { createCodexCli, findCodex, AUTH_URL } = require('./codex-cli.cjs');
+const { createClaudeCli, findClaude, AUTH_URL: CLAUDE_AUTH_URL, AUTH_ORIGIN: CLAUDE_AUTH_ORIGIN } = require('./claude-cli.cjs');
 const { createVisionController } = require('./vision-controller.cjs');
 const { detectDraftLayout, detectCalibratedDraft } = require('../core/draft-layout.cjs');
 const { createWorkerVisionEngine } = require('./vision-worker-host.cjs');
@@ -45,7 +48,7 @@ const testMode = process.argv.includes('--smoke-test');
 const backgroundTest = testMode && process.env.DRAFTDESK_SMOKE_BACKGROUND === '1';
 const smokeProfile = process.argv.find(arg => arg.startsWith('--profile-dir='));
 if (testMode && smokeProfile) app.setPath('userData', smokeProfile.slice('--profile-dir='.length));
-let mainWindow, state, configPath, token, gsiServer, codex, vision, visionEngine, dotaCapture;
+let mainWindow, state, configPath, token, gsiServer, codex, claude, vision, visionEngine, dotaCapture;
 let visionSettings = { enabled: false, calibrations: [] };
 let visionSession = null;
 const provenance = createDraftProvenance();
@@ -59,12 +62,20 @@ const GSI_REFRESH_MS = 5000;
 let layouts = [], importedLayouts = [], stats = { source: 'OpenDota', sourceUrl: 'https://api.opendota.com/api/heroStats', fetchedAt: null, heroStats: [] };
 let metaRefresh, historyRefresh, metaTimer, metaRetry, logTimer, draftLog, adviceLog;
 let timingTimer, timingPatch, timingHidden = false, timingIcons, timingWindow;
-const timingReports = createTimingReports({
-  getShop: shopForPatch,
-  icon: key => (timingIcons ||= createItemIcons(integration.installation, nativeImage))(key)
-});
+const itemIcon = key => (timingIcons ||= createItemIcons(integration.installation, nativeImage))(key);
+// A missing or unreadable icon from the local Dota files leaves a placeholder.
+const safeIcon = key => (async () => itemIcon(key))().catch(() => null);
+// League timings and STRATZ tables are saved between runs: up to a week, less early in a patch.
+const savedData = name => createDiskCache({ dir: path.join(app.getPath('userData'), 'data-cache', name) });
+const timingStore = savedData('timings'), stratzStore = savedData('stratz');
+const timingReports = createTimingReports({ getShop: shopForPatch, icon: itemIcon, store: timingStore });
+// STRATZ reads the player's rank bracket with their own API token. The token is kept
+// encrypted by Windows for this user (safeStorage); the window never receives it.
+let stratz, stratzEndpoint, stratzRefresh = null, stratzSaved = { token: null, bracket: 'auto' };
+const stratzStatus = { checking: false, error: null, kind: null };
+const RANK_REFRESH_MS = 2.5 * 60 * 60 * 1000;
 const timingFeed = createTimingFeed({
-  reports: timingReports, onStatus: publish,
+  reports: timingReports, onStatus: publish, rankStart: (heroId, role) => rankStart(heroId, role),
   render: card => (timingWindow ||= createTimingWindow({ backgroundTest, mark: markEnemyItem })).render(card)
 });
 // The hero list can grow at runtime when OpenDota lists a hero released after this build.
@@ -84,17 +95,33 @@ let chatAnswers = {};
 let estimateCache = null;
 const adviceQueue = createAdviceQueue({ dispatch: signature => {
   if (signature !== autoSignature() || !canAutoAsk() || asking() || live().tooLate) return;
-  askChatGPT({ auto: true }).catch(error => { integration.chatGPT = { status: 'error', message: error.message }; publish(); });
+  askAI({ auto: true }).catch(error => { integration.ai = { status: 'error', message: error.message }; publish(); });
 } });
-// The ChatGPT plan's usage limit: { until, known }. Asks on each pick pause until it resets.
-let chatLimit = null;
+// The assistant that answers asks and reviews: ChatGPT (through the Codex CLI) or Claude (through Claude Code).
+const AI_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude' };
+const aiProvider = () => state?.aiProvider === 'claude' ? 'claude' : 'chatgpt';
+const aiName = (provider = aiProvider()) => AI_NAMES[provider];
+const aiClient = (provider = aiProvider()) => provider === 'claude' ? claude : codex;
+const aiModel = (provider = aiProvider()) => provider === 'claude' ? state.claudeModel : state.codexModel;
+/** The reasoning level chosen for this kind of ask: pick, plan or review. */
+function aiEffort(kind, provider = aiProvider()) {
+  const prefix = provider === 'claude' ? 'claude' : 'codex';
+  return state[`${prefix}${{ plan: 'PlanEffort', review: 'ReviewEffort' }[kind] || 'Effort'}`];
+}
+function aiProviderOf(value) {
+  if (value !== 'chatgpt' && value !== 'claude') throw new Error('Unknown assistant.');
+  return value;
+}
+// Each plan's usage limit: { until, known }. Asks on each pick pause until it resets.
+const aiLimits = { chatgpt: null, claude: null };
 const LIMIT_PAUSE_MS = 30 * 60 * 1000;
-const limitActive = () => Boolean(chatLimit && Date.now() < chatLimit.until);
-function limitMessage(limit) {
+const limitActive = (provider = aiProvider()) => Boolean(aiLimits[provider] && Date.now() < aiLimits[provider].until);
+function limitMessage(provider = aiProvider()) {
+  const limit = aiLimits[provider];
   const reset = new Date(limit.until);
   const sameDay = reset.toDateString() === new Date().toDateString();
   const time = limit.known ? reset.toLocaleString([], sameDay ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
-  return `ChatGPT usage limit reached for this account${time ? `; it resets at ${time}` : ''}. Asks on each pick are paused ${time ? 'until then' : 'for 30 minutes'}; the shortlist below is Draft Desk’s own numbers.`;
+  return `${aiName(provider)} usage limit reached for this account${time ? `; it resets at ${time}` : ''}. Asks on each pick are paused ${time ? 'until then' : 'for 30 minutes'}; the shortlist below is Draft Desk’s own numbers.`;
 }
 const MATCH_MODES = { ranked: 'Ranked All Pick', unranked: 'Unranked All Pick', turbo: 'Turbo', bots: 'Bot match (my team against bots)' };
 const DRAFT_STATES = ['DOTA_GAMERULES_STATE_HERO_SELECTION', 'DOTA_GAMERULES_STATE_STRATEGY_TIME'];
@@ -106,14 +133,14 @@ const opponentRequests = new Map();
 const statsStatus = { loadingMeta: false, loadingHistory: false, metaError: null, historyError: null };
 const integration = { installation: null, selectedLayoutId: null, errors: [], hotkeyRegistered: false, miniOpen: false, miniShortcuts: null,
   gsi: { listening: false, configured: false, port: 49732, lastReceivedAt: null, gameState: null, accountId: null, error: null },
-  chatGPT: { status: 'idle', message: 'Ask ChatGPT for a pick. It runs in the background through Codex.' },
+  ai: { status: 'idle', message: 'Ask AI for a pick. It runs in the background through ChatGPT or Claude.' },
   vision: { enabled: false, status: 'off', message: 'Automatic portrait recognition is off.', calibrated: false, slots: [] } };
 
 function save() {
   // Standalone manual boards can be reopened. Live corrections only apply
   // to this match, even when the app is closed before the end of selection.
   const persisted = draftSession.liveBoard ? emptyBoard(state) : provenance.persisted(state);
-  const json = JSON.stringify({ version: 3, state: persisted, token, stats, vision: visionSettings }, null, 2);
+  const json = JSON.stringify({ version: 3, state: persisted, token, stats, vision: visionSettings, stratz: stratzSaved }, null, 2);
   // Most updates (the game feed several times a second) change nothing that is saved.
   if (json === savedJson) return;
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -260,11 +287,11 @@ function gsiLive() {
   return Number.isFinite(age) && age >= 0 && age < 30000;
 }
 function cancelAutoAsk() { adviceQueue.cancel(); }
-function markUsageLimit(error) {
+function markUsageLimit(error, provider = aiProvider()) {
   const until = Date.parse(error.resetAt || '');
-  chatLimit = Number.isFinite(until) && until > Date.now() ? { until, known: true } : { until: Date.now() + LIMIT_PAUSE_MS, known: false };
+  aiLimits[provider] = Number.isFinite(until) && until > Date.now() ? { until, known: true } : { until: Date.now() + LIMIT_PAUSE_MS, known: false };
   cancelAutoAsk();
-  return limitMessage(chatLimit);
+  return limitMessage(provider);
 }
 function asking() { return !!chatAsk && !chatAsk.reply && !chatAsk.cancelled && !chatAsk.error; }
 function live() {
@@ -276,18 +303,18 @@ function live() {
     context.allyRoles = locked.allyRoles;
   }
   const seconds = context.budgetSeconds;
-  const key = JSON.stringify([state.codexModel, state.codexEffort]);
+  const key = JSON.stringify([aiProvider(), aiModel(), aiEffort('pick')]);
   if (!state.myHero && seconds !== null && key !== estimateCache?.key)
-    estimateCache = { key, ms: estimateMs(adviceLog?.list() || [], state.codexModel, state.codexEffort) };
+    estimateCache = { key, ms: estimateMs(adviceLog?.list() || [], aiModel(), aiEffort('pick'), aiProvider()) };
   const expectedMs = state.myHero || seconds === null ? null : estimateCache.ms;
   const { tooLate } = pickBudget(seconds, expectedMs);
   return { ...context, tooLate, expectedMs };
 }
-function liveEffort() { return state.myHero ? state.codexPlanEffort : state.codexEffort; }
+function liveEffort() { return aiEffort(state.myHero ? 'plan' : 'pick'); }
 function hardSignature({ role, matchType } = live()) {
   return JSON.stringify([state.myHero, role, matchType, state.side, state.patch, state.rank, state.notes,
     state.heroPool, state.rolePools, state.comfort, state.layoutId, state.briefStyle, state.includeScreenshot,
-    state.codexModel, liveEffort()]);
+    aiProvider(), aiModel(), liveEffort()]);
 }
 // A background fetch can yield identical evidence. Compare the actual brief
 // once per revision before marking advice stale or spending another request.
@@ -304,19 +331,23 @@ function cancelAsk(message, status = 'idle') {
   if (!chatAsk || chatAsk.reply?.done || chatAsk.cancelled || chatAsk.error) return;
   chatAsk.cancelled = true;
   adviceLog.update(chatAsk.logId, { status: 'cancelled', detail: message });
-  integration.chatGPT = { status, message };
-  codex?.cancel(message);
+  integration.ai = { status, message };
+  aiClient(chatAsk.provider)?.cancel(message);
+}
+/** Signed in to the chosen assistant (ChatGPT needs a ChatGPT account, not an API key) and not mid sign-in. */
+function aiReady(provider = aiProvider()) {
+  const account = aiClient(provider)?.status();
+  return Boolean(account?.signedIn && (provider === 'claude' || account.method === 'chatgpt') && account.login.status !== 'waiting');
 }
 function canAutoAsk() {
   const settling = integration.vision.enabled && integration.vision.timings?.settling &&
     Date.now() - Date.parse(integration.vision.lastScannedAt) < 1500;
   return state.autoAsk && !draftSession.playing && !draftSession.beforeGap && !settling && state.heroPool.length > 0 && (state.allies.length || state.enemies.length) && (state.myHero || state.allies.length < 5)
-    && codex.status().signedIn && codex.status().method === 'chatgpt'
-    && codex.status().login.status !== 'waiting' && !limitActive()
+    && aiReady() && !limitActive()
     && (!gsiLive() || !integration.gsi.gameState || DRAFT_STATES.includes(integration.gsi.gameState));
 }
 function maybeAutoAsk(retry = false) {
-  if (!codex || !state) return;
+  if (!state || !aiClient()) return;
   const context = live();
   const signature = autoSignature(context);
   const lineup = lineupSignature(context);
@@ -348,7 +379,7 @@ function chatReply({ id, text, done }) {
   if (done && valid) estimateCache = null;
   if (done && !valid && hasUsableAnswer) {
     chatAsk.error = missing;
-    integration.chatGPT = { status: 'error', message: chatAsk.error };
+    integration.ai = { status: 'error', message: chatAsk.error };
     publish();
     return;
   }
@@ -360,7 +391,7 @@ function chatReply({ id, text, done }) {
     // The log keeps the pick and backups; the answer itself stays for this draft's review export.
     const allowed = normalizeDraft(currentDraft(), heroes).eligible;
     const backups = [...new Set(parsed.backups.map(row => row.heroId))].filter(id => id !== parsed.pick.heroId && allowed.includes(id)).slice(0, 2);
-    draftSession.chatPick = { pick: parsed.pick.heroId, backups, text: text.slice(0, 12000) };
+    draftSession.chatPick = { pick: parsed.pick.heroId, backups, text: text.slice(0, 12000), assistant: aiName(chatAsk.provider) };
   }
   publish();
 }
@@ -375,8 +406,11 @@ function chatView() {
   const working = Boolean(ask && !ask.reply && !ask.cancelled && !ask.error);
   const taken = [...state.allies, ...state.enemies, ...state.banned];
   const allowed = reply && kind === 'pick' ? normalizeDraft(currentDraft(), heroes).eligible : [];
+  const provider = aiProvider();
   return { kind, cancelled: !!ask?.cancelled, auto: !!ask?.auto, error: ask?.error || null, working,
-    limit: limitActive() ? { until: new Date(chatLimit.until).toISOString(), known: chatLimit.known } : null,
+    // Who wrote the answer shown, and who answers the next ask.
+    provider: (preview ? ask : answer || ask)?.provider || provider,
+    limit: limitActive(provider) ? { until: new Date(aiLimits[provider].until).toISOString(), known: aiLimits[provider].known } : null,
     refreshing: working || (adviceQueue.waiting() && !live().tooLate),
     stale: !preview && !isCurrent(answer || ask),
     reply: reply ? { ...reply, problems: kind === 'pick' ? reviewReply(reply, { allowed, taken }) : [] } : null };
@@ -389,6 +423,64 @@ function rebuildMeta() {
   if (meta) for (const key of ['position', 'high']) {
     if (isUsable(stats.feeds?.[key], patch)) meta[key] = stats.feeds[key];
   }
+  // With STRATZ connected, position rates come from the player's own rank bracket.
+  const rank = stats.feeds?.rank, bracket = stratzBracket();
+  if (meta && bracket && rank?.bracket === bracket && isUsable(rank, patch)) meta.position = { ...rank, label: BRACKETS[bracket].label };
+}
+/** The STRATZ bracket of the player's own medal, from their public profile. */
+function ownBracket() {
+  const accountId = historyAccountId();
+  return bracketFor(accountId && stats.player?.accountId === accountId ? stats.player.rankTier : null);
+}
+/** The STRATZ bracket in use: the one chosen in Settings, else the player's own. */
+function stratzBracket() {
+  if (!stratz?.connected()) return null;
+  return BRACKETS[stratzSaved.bracket] ? stratzSaved.bracket : ownBracket();
+}
+function stratzView() {
+  const active = stratzBracket(), feed = stats.feeds?.rank, own = ownBracket();
+  return { connected: Boolean(stratz?.connected()), bracket: stratzSaved.bracket, active, label: active ? BRACKETS[active].label : null,
+    own: own ? BRACKETS[own].label : null, brackets: Object.fromEntries(Object.entries(BRACKETS).map(([key, value]) => [key, value.label])),
+    checking: stratzStatus.checking, error: stratzStatus.error, kind: stratzStatus.kind,
+    feed: active && feed?.bracket === active ? { at: feed.at, count: feed.count, patch: feed.patch } : null };
+}
+/** The starting purchase in the player's STRATZ bracket, for the overlay before the horn. */
+async function rankStart(heroId, role) {
+  const bracket = stratzBracket();
+  if (!bracket) return null;
+  const result = await stratz.items(heroId, /^[1-5]$/.test(role) ? role : 'any', bracket, matchStore?.patch());
+  if (!result.start?.items.length) return null;
+  const items = await Promise.all(result.start.items.map(async item => ({ ...item, icon: await safeIcon(item.key) })));
+  return { ...result.start, items, label: result.label };
+}
+/** Read the bracket's position rates when they are missing, stale or for another bracket. */
+function refreshRankFeed({ force = false } = {}) {
+  const bracket = stratzBracket(), patch = matchStore?.patch(), feed = stats.feeds?.rank;
+  // One request at a time. A request for another bracket is obsolete: ask again when it ends.
+  if (stratzRefresh) return stratzRefresh.bracket === bracket ? stratzRefresh.done : stratzRefresh.done.then(() => refreshRankFeed({ force }));
+  if (!bracket || !patch?.name) return Promise.resolve();
+  if (!force && feed?.bracket === bracket && isUsable(feed, patch) && Date.now() - feed.at < RANK_REFRESH_MS) return Promise.resolve();
+  stratzStatus.checking = true;
+  publish();
+  const done = (async () => {
+    try {
+      const next = await stratz.positions(bracket, heroes, patch);
+      // A disconnect or another bracket while waiting makes this answer obsolete.
+      if (stratzBracket() !== bracket) return;
+      stats.feeds = { ...stats.feeds, rank: next };
+      Object.assign(stratzStatus, { error: null, kind: null });
+      save();
+      rebuildMeta();
+    } catch (error) {
+      if (stratzBracket() === bracket) Object.assign(stratzStatus, { error: error.message, kind: error.kind || null });
+    } finally {
+      stratzRefresh = null;
+      stratzStatus.checking = false;
+      publish();
+    }
+  })();
+  stratzRefresh = { bracket, done };
+  return done;
 }
 function comfortAuto(draftStatsValue) {
   const totals = draftStatsValue.heroTotals;
@@ -451,7 +543,7 @@ function snapshot() {
   const { matchups: _matchups, synergy: _synergy, allHeroes: _allHeroes, heroes: metaHeroes,
     position, high, trends: _trends, ...metaSummary } = draft.stats.meta || {};
   const { heroStats: _heroStats, feeds: _feeds, ...statsSummary } = draft.stats;
-  const feedSummary = feed => feed && ({ at: feed.at, count: feed.count, days: feed.days, failed: feed.failed });
+  const feedSummary = feed => feed && ({ at: feed.at, count: feed.count, days: feed.days, failed: feed.failed, label: feed.label });
   const rankTier = draft.stats.player?.rankTier;
   const beforePicks = !state.allies.length && !state.enemies.length;
   const chat = chatView();
@@ -484,7 +576,7 @@ function snapshot() {
     // Each category shows its saved role, or the role its name suggests.
     layouts: layouts.map(layout => ({ ...layout, groups: (layout.groups || []).map(group => ({ ...group,
       defaultRole: state.categoryRoles?.[group.name] || defaultCategoryRole(group.name) })) })),
-    integration, codex: codex?.status() || null, matchModes: MATCH_MODES, sources, catalog: catalog?.status() || null,
+    integration, codex: codex?.status() || null, claude: claude?.status() || null, stratz: stratzView(), matchModes: MATCH_MODES, sources, catalog: catalog?.status() || null,
     store: matchStore ? { patch: matchStore.patch(), matches: matchStore.size(), full: matchStore.full(), updatedAt: matchStore.updatedAt() } : null,
     rank: rankTier ? { tier: rankTier, label: rankLabel(rankTier), band: rankBand(rankTier)?.label || null } : null,
     stats: { ...statsSummary, position: feedSummary(position), high: feedSummary(high),
@@ -717,7 +809,14 @@ function update(patch) {
   if (Object.hasOwn(patch, 'side')) draftSession.sideOverride = patch.side !== 'unknown';
   if (Object.hasOwn(patch, 'role')) draftSession.roleOverride = true;
   if (Object.hasOwn(patch, 'matchType')) draftSession.modeOverride = true;
+  const oldProvider = aiProvider();
   state = provenance.manualUpdate(state, cleanState({ ...state, ...patch }, heroes));
+  if (aiProvider() !== oldProvider) {
+    // The next ask goes to the other assistant; a review already running finishes where it started.
+    if (asking()) cancelAsk(`Switched to ${aiName()}.`);
+    integration.ai = { status: 'idle', message: `${aiName()} answers the next ask.` };
+    void aiClient()?.refresh().catch(() => {});
+  }
   if ((patch.autoProfiles === false && !draftSession.manualProfiles) || patch.matchType === 'bots' || historyAccountId() !== oldAccount) {
     clearOpponents();
     draftSession.profileStatus = '';
@@ -857,7 +956,7 @@ function refreshHistory() {
       if (player.status === 'fulfilled') stats.player = player.value;
       if (totals.status === 'fulfilled') stats.heroTotals = totals.value;
       save();
-      if (player.status === 'fulfilled' && player.value.rankTier !== rankBefore) rebuildMeta();
+      if (player.status === 'fulfilled' && player.value.rankTier !== rankBefore) { rebuildMeta(); void refreshRankFeed(); }
       const failed = [history, player, totals].find(result => result.status === 'rejected');
       if (failed) throw failed.reason;
     } catch (error) {
@@ -901,10 +1000,12 @@ function refreshMeta() {
         topUpStore(matchStore, patch, { batches: before < FIRST_FILL ? 2 : 1 }),
         fetchFeeds(heroes, patch, stats.feeds),
       ]);
-      if (feeds.status === 'fulfilled') { stats.feeds = feeds.value; save(); }
+      // The public feeds replace their own entries and keep the STRATZ bracket feed.
+      if (feeds.status === 'fulfilled') { stats.feeds = { ...feeds.value, ...(stats.feeds?.rank && { rank: stats.feeds.rank }) }; save(); }
       // An interrupted fill can still have a valid batch. Same-size replacements count.
       if (matchStore.revision() !== revision) matchStore.save();
       rebuildMeta();
+      void refreshRankFeed();
       if (sample.status === 'rejected') throw sample.reason;
       clearTimeout(metaRetry);
       metaRetry = null;
@@ -1007,48 +1108,61 @@ async function visionFrame() {
       calibration: integration.vision.calibration || null };
   } finally { releaseCaptureIfOff(); }
 }
-/** The visible Dota window as a PNG file for the ask; removed once ChatGPT has answered. */
-async function screenshotFile() {
+/**
+ * The visible Dota window as an image file for the ask; removed once the assistant has answered.
+ * Claude gets a JPEG no larger than it reads anyway (1568 pixels on the long side).
+ */
+async function screenshotFile(provider = aiProvider()) {
   try {
     const frame = await captureNative();
-    const file = path.join(app.getPath('userData'), 'codex-work', `dota-${crypto.randomUUID()}.png`);
+    let image = nativeImage.createFromDataURL(frame.dataUrl);
+    const claudeImage = provider === 'claude';
+    if (claudeImage) {
+      const { width, height } = image.getSize();
+      const scale = Math.min(1, 1568 / Math.max(width, height, 1));
+      if (scale < 1) image = image.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'best' });
+    }
+    const file = path.join(app.getPath('userData'), claudeImage ? 'claude-work' : 'codex-work', `dota-${crypto.randomUUID()}.${claudeImage ? 'jpg' : 'png'}`);
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    await fs.promises.writeFile(file, nativeImage.createFromDataURL(frame.dataUrl).toPNG());
+    await fs.promises.writeFile(file, claudeImage ? image.toJPEG(88) : image.toPNG());
     return file;
   } finally { releaseCaptureIfOff(); }
 }
-function requireChatGPT() {
-  const account = codex.status();
-  if (!account.available) throw new Error(account.error || 'Codex CLI was not found.');
-  if (!account.signedIn) throw new Error('Sign in to ChatGPT in Connections first.');
-  if (account.method !== 'chatgpt') throw new Error('Draft Desk needs a ChatGPT sign-in. Switch account in Connections.');
-  if (account.login.status === 'waiting') throw new Error('Finish signing in to ChatGPT first.');
+function requireAI(provider = aiProvider()) {
+  const name = aiName(provider);
+  const account = aiClient(provider).status();
+  if (!account.available) throw new Error(account.error || `${provider === 'claude' ? 'Claude Code' : 'Codex CLI'} was not found.`);
+  if (!account.signedIn) throw new Error(`Sign in to ${name} in Settings first.`);
+  if (provider === 'chatgpt' && account.method !== 'chatgpt') throw new Error('Draft Desk needs a ChatGPT sign-in. Switch account in Settings.');
+  if (account.login.status === 'waiting') throw new Error(`Finish signing in to ${name} first.`);
 }
-async function askChatGPT({ auto = false } = {}) {
+async function askAI({ auto = false } = {}) {
   if (!state.heroPool.length) throw new Error('Import a hero layout or choose heroes in My hero pool first.');
-  if (!codex.status().checked) await codex.refresh();
-  requireChatGPT();
+  const provider = aiProvider(), name = aiName(provider), client = aiClient(provider);
+  if (!client.status().checked) await client.refresh();
+  requireAI(provider);
   if (auto && (!canAutoAsk() || asking() || live().tooLate)) return { asked: false };
   stopReview('Live draft advice took priority.');
   adviceQueue.cancel(autoSignature());
   cancelAsk('Replaced by a newer ask.');
   const draft = currentDraft();
   const text = promptText(state.briefStyle, draft);
-  const ask = { id: null, logId: crypto.randomUUID(), kind: draft.myHero ? 'plan' : 'pick', effort: liveEffort(),
+  const model = aiModel(provider);
+  const ask = { id: null, logId: crypto.randomUUID(), kind: draft.myHero ? 'plan' : 'pick', effort: liveEffort(), provider,
     signature: autoSignature(), hard: hardSignature(), lineup: lineupSignature(), prompt: text, locale: state.uiLocale,
     myHero: draft.myHero, auto, reply: null, error: null };
   const sample = draft.stats.meta && (!draft.patch || draft.patch.toLowerCase() === draft.stats.meta.patch) ? draft.stats.meta.scope?.label : '';
   adviceLog.start({ id: ask.logId, draftKey: logKey(), kind: ask.kind, auto, mode: draft.matchType, role: draft.role, side: draft.side,
-    patch: draft.patch || draft.stats.meta?.patch || draft.stats.patch?.name, sample, model: state.codexModel, effort: ask.effort,
+    patch: draft.patch || draft.stats.meta?.patch || draft.stats.patch?.name, sample, provider, model, effort: ask.effort,
     allies: draft.allies, enemies: draft.enemies, bans: draft.banned, myHero: draft.myHero,
     secondsLeft: live().seconds, beforeAskMs: auto ? Date.now() - draftSession.observedAt : null,
     screenshot: draft.includeScreenshot ? 'requested' : 'off', prompt: text });
   ask.startedAt = Date.now();
   chatAsk = ask;
-  integration.chatGPT = { status: 'asking', message: auto ? 'Updating draft advice…' : 'Asking ChatGPT…' };
+  integration.ai = { status: 'asking', message: auto ? 'Updating draft advice…' : `Asking ${name}…` };
   publish();
   let image = null;
-  if (state.includeScreenshot) image = await screenshotFile().catch(() => null);
+  if (state.includeScreenshot) image = await screenshotFile(provider).catch(() => null);
   if (chatAsk !== ask || ask.cancelled || !isCurrent(ask) || (auto && live().tooLate)) {
     if (chatAsk === ask && !ask.cancelled) {
       cancelAsk('Draft changed or time ran short during capture.', 'stale');
@@ -1061,7 +1175,7 @@ async function askChatGPT({ auto = false } = {}) {
   if (draft.includeScreenshot) adviceLog.update(ask.logId, { screenshot: image ? 'attached' : 'unavailable' });
   const budget = live();
   const timeoutMs = auto && !draft.myHero ? pickBudget(budget.budgetSeconds, budget.expectedMs ?? 8500).timeoutMs : undefined;
-  const run = codex.ask({ timeoutMs, prompt: text, model: state.codexModel, effort: ask.effort, image, onEvent: event => {
+  const run = client.ask({ timeoutMs, prompt: text, model, effort: ask.effort, image, onEvent: event => {
     if (chatAsk !== ask || ask.cancelled) return;
     ask.id = event.id;
     if (event.stage === 'answering' && event.text && isCurrent(ask)) {
@@ -1072,29 +1186,39 @@ async function askChatGPT({ auto = false } = {}) {
         publish();
       }
     }
-    if (event.stage === 'thinking' && integration.chatGPT.status !== 'thinking') {
-      integration.chatGPT = { status: 'thinking', message: 'ChatGPT is thinking…' };
+    if (event.stage === 'thinking' && integration.ai.status !== 'thinking') {
+      integration.ai = { status: 'thinking', message: `${name} is thinking…` };
       publish();
     }
   } });
   run.then(result => {
     if (chatAsk !== ask || ask.cancelled) return;
     ask.id = result.id;
-    chatLimit = null;
-    integration.chatGPT = { status: 'answered', message: 'ChatGPT answered.' };
+    aiLimits[provider] = null;
+    integration.ai = { status: 'answered', message: `${name} answered.` };
     chatReply({ id: result.id, text: result.text, done: true });
   }, error => {
     if (chatAsk !== ask || ask.cancelled) return;
     adviceLog.update(ask.logId, { status: error.cancelled ? 'cancelled' : 'failed', detail: error.message });
-    if (error.cancelled) { ask.cancelled = true; integration.chatGPT = { status: 'idle', message: error.message }; }
+    if (error.cancelled) { ask.cancelled = true; integration.ai = { status: 'idle', message: error.message }; }
     else if (error.limit) {
-      ask.error = markUsageLimit(error);
-      integration.chatGPT = { status: 'limited', message: ask.error };
+      ask.error = markUsageLimit(error, provider);
+      integration.ai = { status: 'limited', message: ask.error };
     }
-    else { ask.error = error.message; integration.chatGPT = { status: 'error', message: error.message }; }
+    else { ask.error = error.message; integration.ai = { status: 'error', message: error.message }; }
     publish();
   }).finally(() => { if (image) fs.promises.rm(image, { force: true }).catch(() => {}); });
-  return { asked: true, message: 'Asking ChatGPT in the background. The answer appears here.' };
+  return { asked: true, message: `Asking ${name} in the background. The answer appears here.` };
+}
+/** Sign out of one assistant: stop what it is doing and drop the answers it gave. */
+async function signOutAI(provider, reason) {
+  if (matchReview?.provider === provider) stopReview(reason);
+  if (provider === aiProvider()) cancelAutoAsk();
+  if (chatAsk?.provider === provider) cancelAsk(reason);
+  aiLimits[provider] = null;
+  await aiClient(provider).signOut();
+  if (chatAsk?.provider === provider) chatAsk = null;
+  for (const kind of Object.keys(chatAnswers)) if (chatAnswers[kind]?.provider === provider) delete chatAnswers[kind];
 }
 function reviewGames() {
   return completedMatches(draftStats().history?.recent, draftLog?.entries() || []);
@@ -1113,7 +1237,7 @@ function stopReview(reason) {
   job.cancelled = reason;
   if (job.id) {
     adviceLog.update(job.id, { status: 'cancelled', detail: reason });
-    codex.cancel(reason);
+    aiClient(job.provider).cancel(reason);
   }
 }
 function priorAdvice(game, nameOf) {
@@ -1134,12 +1258,13 @@ function priorAdvice(game, nameOf) {
 async function analyzeMatch(matchId) {
   const game = reviewGames().find(row => row.matchId === matchId);
   if (!game) throw new Error('Choose a completed match from your history.');
-  if (!codex.status().checked) await codex.refresh();
-  requireChatGPT();
+  const provider = aiProvider(), client = aiClient(provider);
+  if (!client.status().checked) await client.refresh();
+  requireAI(provider);
   if (matchReview) throw new Error('A match review is already running.');
   if (asking()) throw new Error('Wait for the live draft advice to finish.');
-  if (limitActive()) throw new Error(limitMessage(chatLimit));
-  const job = { matchId, model: state.codexModel, effort: state.codexReviewEffort };
+  if (limitActive(provider)) throw new Error(limitMessage(provider));
+  const job = { matchId, provider, model: aiModel(provider), effort: aiEffort('review', provider) };
   matchReview = job;
   publish();
   try {
@@ -1158,15 +1283,15 @@ async function analyzeMatch(matchId) {
     job.id = crypto.randomUUID();
     adviceLog.start({ id: job.id, draftKey: entry?.key || `match:${matchId}`, kind: 'review',
       mode: 'ranked', role: entry?.role || prior.position, side, myHero: game.heroId, patch: entry?.patch,
-      sample: detailed ? 'OpenDota match' : 'Saved match summary', model: job.model, effort: job.effort,
+      sample: detailed ? 'OpenDota match' : 'Saved match summary', provider, model: job.model, effort: job.effort,
       allies, enemies, bans: entry?.banned, prompt });
-    const answer = await codex.ask({ prompt, model: job.model, effort: job.effort });
+    const answer = await client.ask({ prompt, model: job.model, effort: job.effort });
     if (job.cancelled) throw new Error(job.cancelled);
-    chatLimit = null;
+    aiLimits[provider] = null;
     adviceLog.update(job.id, { status: 'answered', answer: answer.text });
     return adviceLog.get(job.id);
   } catch (error) {
-    if (!job.cancelled && error.limit) error.message = markUsageLimit(error);
+    if (!job.cancelled && error.limit) error.message = markUsageLimit(error, provider);
     if (job.id) adviceLog.update(job.id, { status: error.cancelled || job.cancelled ? 'cancelled' : 'failed', detail: error.message });
     throw error;
   } finally {
@@ -1199,7 +1324,8 @@ async function exportReview(key) {
   const after = buildPrompt({ ...base, ...lineup, allies: [...teammates, entry.myHero], myHero: entry.myHero }, heroes, context);
   const picked = current ? draftSession.chatPick : null;
   const plan = current && chatAnswers.plan?.myHero === entry.myHero ? chatAnswers.plan.reply.text : null;
-  const chatInfo = picked || plan ? { pick: picked ? nameOf(picked.pick) : null, backups: (picked?.backups || []).map(nameOf), answer: picked?.text || null, planAnswer: plan } : null;
+  const chatInfo = picked || plan ? { assistant: picked?.assistant || (plan ? aiName(chatAnswers.plan.provider || 'chatgpt') : null),
+    pick: picked ? nameOf(picked.pick) : null, backups: (picked?.backups || []).map(nameOf), answer: picked?.text || null, planAnswer: plan } : null;
   const data = buildReview({ entry, nameOf, before, after, chat: chatInfo, current, version: app.getVersion(),
     capture: current ? captureDiagnostics(integration.vision, nameOf) : null,
     stats: { matches: matchStore?.size() || 0, patch: matchStore?.patch()?.name || null } });
@@ -1334,7 +1460,7 @@ function bindIpc() {
       if (!testMode) clipboard.writeText(hero.localized_name);
       return hero.localized_name;
     },
-    chat: () => askChatGPT(),
+    chat: () => askAI(),
     'advice-list': () => ({ ...adviceLog.summary(), entries: adviceLog.list(),
       matches: reviewGames().slice(0, 30).map(({ matchId, heroId, won, startTime }) => ({ matchId, heroId, won, startTime })) }),
     'advice-entry': id => adviceLog.get(id),
@@ -1347,32 +1473,41 @@ function bindIpc() {
     'analyze-match': analyzeMatch,
     'cancel-review': () => { stopReview('Stopped match review.'); publish(); },
     'chat-cancel': () => { adviceQueue.cancel(autoSignature(), lineupSignature()); cancelAsk('Stopped. Ask again when you are ready.'); publish(); return snapshot(); },
-    'codex-refresh': async () => { await codex.refresh(); publish(); return snapshot(); },
-    'codex-models': () => codex.listModels(),
-    'codex-sign-in': async () => { await codex.signIn(); return snapshot(); },
-    'codex-cancel-sign-in': () => { codex.cancelSignIn(); return snapshot(); },
-    'codex-open-sign-in': () => {
-      const url = codex.status().login.url;
-      if (url && AUTH_URL.test(url) && url.startsWith('https://auth.openai.com/')) return shell.openExternal(url);
+    // Each assistant keeps its own sign-in; these take 'chatgpt' or 'claude'.
+    'ai-refresh': async provider => { await aiClient(aiProviderOf(provider)).refresh(); publish(); return snapshot(); },
+    'ai-models': provider => aiClient(aiProviderOf(provider)).listModels(),
+    // Claude signs in with a Claude plan, or with an Anthropic Console account (billed by the API) when console is set.
+    'ai-sign-in': async ({ provider, console: useConsole } = {}) => {
+      if (aiProviderOf(provider) === 'claude') await claude.signIn({ console: useConsole === true });
+      else await codex.signIn();
+      return snapshot();
+    },
+    'ai-cancel-sign-in': provider => { aiClient(aiProviderOf(provider)).cancelSignIn(); return snapshot(); },
+    'ai-open-sign-in': provider => {
+      const claudePage = aiProviderOf(provider) === 'claude';
+      const url = aiClient(provider).status().login.url;
+      const valid = claudePage ? CLAUDE_AUTH_URL.test(url || '') && CLAUDE_AUTH_ORIGIN.test(url)
+        : url && AUTH_URL.test(url) && url.startsWith('https://auth.openai.com/');
+      if (valid) return shell.openExternal(url);
       throw new Error('The sign-in page is not ready yet.');
     },
-    'codex-sign-out': async () => {
-      stopReview('Signed out.');
-      cancelAutoAsk(); cancelAsk('Signed out.');
-      await codex.signOut();
-      chatAsk = null;
-      chatAnswers = {};
-      integration.chatGPT = { status: 'idle', message: 'Signed out of ChatGPT.' };
+    // The code the Claude sign-in page shows when it cannot pass the sign-in back by itself.
+    'ai-sign-in-code': ({ provider, code } = {}) => {
+      if (aiProviderOf(provider) !== 'claude') throw new Error('Only the Claude sign-in takes a code.');
+      claude.submitCode(code);
+      return snapshot();
+    },
+    'ai-sign-out': async provider => {
+      await signOutAI(aiProviderOf(provider), 'Signed out.');
+      if (provider === aiProvider()) integration.ai = { status: 'idle', message: `Signed out of ${aiName(provider)}.` };
       publish(); return snapshot();
     },
-    // Switch account: sign out here, then sign in again (pick the other account on the ChatGPT page).
-    'codex-switch': async () => {
-      stopReview('Switching accounts.');
-      cancelAutoAsk(); cancelAsk('Switching accounts.');
-      await codex.signOut();
-      chatAsk = null;
-      chatAnswers = {};
-      await codex.signIn();
+    // Switch account: sign out here, then sign in again (pick the other account on the sign-in page).
+    'ai-switch': async provider => {
+      const useConsole = aiProviderOf(provider) === 'claude' && claude.status().method === 'console';
+      await signOutAI(provider, 'Switching accounts.');
+      if (provider === 'claude') await claude.signIn({ console: useConsole });
+      else await codex.signIn();
       publish(); return snapshot();
     },
     review: key => exportReview(key),
@@ -1385,11 +1520,71 @@ function bindIpc() {
       const hero = heroes.find(h => h.id === heroId);
       const valid = list => Array.isArray(list) && list.length <= 24 && list.every(k => typeof k === 'string' && /^[a-z][a-z0-9_]{0,60}$/.test(k));
       if (!hero || ![role, position].every(v => ['any','1','2','3','4','5'].includes(v)) || !valid(inventory) || !valid(enemies)
-          || !Number.isInteger(seconds) || seconds < 0 || seconds > 14400) throw new Error('Invalid purchase preview.');
+          || !Number.isInteger(seconds) || seconds < -600 || seconds > 14400) throw new Error('Invalid purchase preview.');
       const report = await timingReports.load(heroId, timingPatch);
       return shoppingPlan(report, role, hero, { inventory, enemies, seconds, gold }, position);
     },
     'mark-enemy-item': markEnemyItem,
+    // A STRATZ token is stored (encrypted) only after STRATZ has accepted it.
+    'stratz-connect': async value => {
+      const candidate = cleanToken(value);
+      Object.assign(stratzStatus, { error: null, kind: null });
+      if (!candidate) Object.assign(stratzStatus, { error: 'Paste the API token from stratz.com/api.', kind: 'input' });
+      else if (!safeStorage.isEncryptionAvailable()) {
+        Object.assign(stratzStatus, { error: 'Windows cannot encrypt the token for this account, so Draft Desk does not store it.', kind: 'input' });
+      } else {
+        stratzStatus.checking = true;
+        publish();
+        try {
+          const trial = createStratz({ endpoint: stratzEndpoint });
+          trial.setToken(candidate);
+          await trial.check();
+          const sealed = safeStorage.encryptString(candidate).toString('base64');
+          stratz.setToken(candidate);
+          stratzSaved.token = sealed;
+          save();
+        } catch (error) {
+          Object.assign(stratzStatus, { error: error.message, kind: error.kind || null });
+        } finally {
+          stratzStatus.checking = false;
+        }
+        if (stratz.connected() && !stratzStatus.error) { rebuildMeta(); await refreshRankFeed({ force: true }); }
+      }
+      publish(); return snapshot();
+    },
+    'stratz-disconnect': () => {
+      stratz.setToken(null);
+      stratzSaved.token = null;
+      const { rank: _rank, ...feeds } = stats.feeds || {};
+      stats.feeds = feeds;
+      Object.assign(stratzStatus, { error: null, kind: null });
+      save(); rebuildMeta(); publish();
+      return snapshot();
+    },
+    'stratz-bracket': value => {
+      if (value !== 'auto' && !BRACKETS[value]) throw new Error('Unknown rank bracket.');
+      stratzSaved.bracket = value;
+      Object.assign(stratzStatus, { error: null, kind: null });
+      save(); rebuildMeta(); publish();
+      void refreshRankFeed();
+      return snapshot();
+    },
+    'stratz-refresh': async () => { await refreshRankFeed({ force: true }); return snapshot(); },
+    'stratz-items': async ({ heroId, role } = {}) => {
+      if (!heroes.some(hero => hero.id === heroId) || !['any', '1', '2', '3', '4', '5'].includes(role)) throw new Error('Invalid hero or position.');
+      const bracket = stratzBracket();
+      if (!bracket) return { heroId, role, error: stratz?.connected() ? 'bracket' : 'token' };
+      try {
+        const result = await stratz.items(heroId, role, bracket, matchStore?.patch());
+        const keys = new Set([...result.items, ...(result.start?.items || [])].map(item => item.key));
+        const icons = Object.fromEntries(await Promise.all([...keys].map(async key => [key, await safeIcon(key)])));
+        return { ...result, icons };
+      } catch (error) {
+        if (error.kind === 'token') { Object.assign(stratzStatus, { error: error.message, kind: 'token' }); publish(); }
+        return { heroId, role, bracket, error: error.kind || 'network', message: error.message };
+      }
+    },
+    'stratz-token-page': () => shell.openExternal('https://stratz.com/api'),
     gsi: async () => {
       if (!integration.installation) throw new Error('Dota 2 was not found. Rescan after installing it through Steam.');
       if (!integration.gsi.listening) throw new Error(integration.gsi.error || 'The local game feed is not listening. Restart Draft Desk.');
@@ -1484,7 +1679,7 @@ function onGsiPayload(payload) {
   }
   if (sideChanged) state = { ...state, side };
   // Preserve the locked lineup and public profiles through play. No automatic
-  // ChatGPT asks are triggered outside draft/strategy. Keep the mini hidden.
+  // AI asks are triggered outside draft/strategy. Keep the mini hidden.
   if (playingNow && draftSession.liveBoard && !draftSession.playing) {
     draftSession.lockedContext = liveContext(state, draftSession, integration.vision, { ...integration.gsi, gameState: oldPhase });
     draftSession.playing = true;
@@ -1504,8 +1699,8 @@ function onGsiPayload(payload) {
     rebuildMeta();
     if (!testMode) void refreshHistory();
   }
-  // Hero selection brings up the mini window and checks the ChatGPT sign-in; the game puts the mini window away.
-  if (enteredDraft) void codex.refresh().catch(() => {});
+  // Hero selection brings up the mini window and checks the assistant's sign-in; the game puts the mini window away.
+  if (enteredDraft) void aiClient().refresh().catch(() => {});
   const miniChanged = syncDraftMini();
   if (drafting) {
     const known = new Set(heroes.map(hero => hero.id));
@@ -1564,6 +1759,25 @@ else {
     if (saved?.stats?.heroStats && Array.isArray(saved.stats.heroStats)) stats = saved.stats;
     // Earlier versions kept a two-day match sample here; the match store replaces it.
     delete stats.meta; delete stats.error;
+    // Tests point STRATZ at a stand-in address and never reach the real API.
+    stratzEndpoint = testMode ? process.argv.find(arg => arg.startsWith('--fake-stratz='))?.slice('--fake-stratz='.length) || 'http://127.0.0.1:9/graphql' : undefined;
+    // The rank table lists the same items as Frequent purchases on the Timings page.
+    stratz = createStratz({ endpoint: stratzEndpoint, store: stratzStore, equipment: new Set(Object.keys(require('../data/timing-items.json').names)) });
+    // Answers saved more than four weeks ago are of no use any more.
+    timingStore.prune();
+    stratzStore.prune();
+    if (saved?.stratz && typeof saved.stratz === 'object') stratzSaved = {
+      token: typeof saved.stratz.token === 'string' && saved.stratz.token.length <= 20000 ? saved.stratz.token : null,
+      bracket: BRACKETS[saved.stratz.bracket] ? saved.stratz.bracket : 'auto' };
+    if (stratzSaved.token) {
+      let restored = null;
+      try { restored = cleanToken(safeStorage.decryptString(Buffer.from(stratzSaved.token, 'base64'))); } catch {}
+      if (restored) stratz.setToken(restored);
+      else {
+        stratzSaved.token = null;
+        Object.assign(stratzStatus, { error: 'Connect STRATZ again: the saved token cannot be read for this Windows account.', kind: 'token' });
+      }
+    }
     await scan();
     timingTimer = setInterval(() => timingFeed.expire(), 1000);
     timingTimer.unref();
@@ -1588,6 +1802,12 @@ else {
       locate: fakeCodex ? () => ({ command: process.execPath, prefix: [fakeCodex], env: { ELECTRON_RUN_AS_NODE: '1' }, source: 'test' }) : findCodex,
       askTimeoutMs: testMode ? 20000 : 150000 });
     void codex.refresh().catch(() => {});
+    // Tests run a stand-in for Claude Code the same way, and never the Claude Code on this PC.
+    const fakeClaude = testMode && process.argv.find(arg => arg.startsWith('--fake-claude='))?.slice('--fake-claude='.length);
+    claude = createClaudeCli({ home: path.join(userData, 'claude'), workDir: path.join(userData, 'claude-work'), onChange: () => publish(),
+      locate: fakeClaude ? () => ({ command: process.execPath, prefix: [fakeClaude], env: { ELECTRON_RUN_AS_NODE: '1' }, source: 'test' }) : testMode ? () => null : findClaude,
+      askTimeoutMs: testMode ? 20000 : 300000 });
+    void claude.refresh().catch(() => {});
     visionEngine = createWorkerVisionEngine();
     vision = createVisionController({ heroes, engine: visionEngine, templateDirectory: path.join(__dirname, '../ui/assets/heroes'),
       captureFrame: captureVision, activeIntervalMs: 210,
@@ -1615,7 +1835,7 @@ else {
       });
       gsiServer.on('listening', () => { integration.gsi.listening = true; publish(); });
       integration.miniHotkey = globalShortcut.register('CommandOrControl+Shift+F8', () => toggleMini(!integration.miniOpen));
-      integration.hotkeyRegistered = globalShortcut.register('CommandOrControl+Shift+D', () => askChatGPT().catch(error => {
+      integration.hotkeyRegistered = globalShortcut.register('CommandOrControl+Shift+D', () => askAI().catch(error => {
         if (mainWindow) { mainWindow.show(); mainWindow.focus(); }
         dialog.showErrorBox('Draft Desk', error.message);
       }));
@@ -1644,5 +1864,5 @@ else {
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createMainWindow(); });
   }).catch(error => { dialog.showErrorBox('Draft Desk could not start', error.stack || error.message); app.quit(); });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => { banReader.close(); clearInterval(metaTimer); clearInterval(logTimer); clearInterval(timingTimer); clearTimeout(metaRetry); cancelAutoAsk(); vision?.stop(); visionEngine?.close(); dotaCapture?.close(); globalShortcut.unregisterAll(); gsiServer?.close(); codex?.close(); });
+  app.on('will-quit', () => { banReader.close(); clearInterval(metaTimer); clearInterval(logTimer); clearInterval(timingTimer); clearTimeout(metaRetry); cancelAutoAsk(); vision?.stop(); visionEngine?.close(); dotaCapture?.close(); globalShortcut.unregisterAll(); gsiServer?.close(); codex?.close(); claude?.close(); });
 }

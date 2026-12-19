@@ -26,7 +26,7 @@ function host(t, fakeHistory) {
   run(fs.readFileSync(filename, 'utf8'));
   const api = run(`(() => {
     save = () => {};
-    const log = [], sent = [];
+    const log = [], sent = [], claudeSent = [];
     adviceLog = {
       list: () => log.slice().reverse(), start: row => log.push(row),
       update: (id, patch) => Object.assign(log.find(row => row.id === id), patch)
@@ -34,10 +34,13 @@ function host(t, fakeHistory) {
     codex = { refresh: async () => {}, cancel() {},
       status: () => ({ checked: true, signedIn: true, available: true, method: 'chatgpt', login: {} }),
       ask: options => { sent.push(options); return new Promise(() => {}); } };
+    claude = { refresh: async () => {}, cancel() {},
+      status: () => ({ checked: true, signedIn: true, available: true, method: 'claude', login: {} }),
+      ask: options => { claudeSent.push(options); return new Promise(() => {}); } };
     state = cleanState({ ...DEFAULT_STATE, side: 'dire', role: '3', heroPool: [2,29,5,42,81,135,49,59,28] }, heroes);
     maybeAutoAsk();
     bindIpc();
-    return { update, bans: acceptChatBans, feed: onGsiPayload, vision: visionStatus, board: applyVisionDraft, live, chat: chatView, log, sent, snapshot,
+    return { update, bans: acceptChatBans, feed: onGsiPayload, vision: visionStatus, board: applyVisionDraft, live, chat: chatView, log, sent, claudeSent, snapshot,
       get state() { return state; },
       answer(text = 'PICK: Tidehunter | BACKUPS: Slardar, Axe') { chatAsk.id = 'fixture'; chatReply({ id: 'fixture', done: true, text }); },
       opponents(rows) { foeRoster = rows; publish(); },
@@ -146,6 +149,30 @@ test('only the active effort refreshes the live brief and the log records the ef
   h.tick();
   assert.deepEqual(Array.from(h.sent, x => x.effort), ['medium','high','medium']);
   assert.deepEqual(Array.from(h.log, x => [x.kind, x.effort]), [['pick','medium'],['plan','high'],['plan','medium']]);
+});
+
+test('switching to Claude stops the ChatGPT ask; the next ask goes to Claude with Claude’s model and reasoning', t => {
+  const h = host(t);
+  h.update({ claudeModel: 'opus', claudeEffort: 'xhigh', claudePlanEffort: 'max' });
+  h.update({ enemies: [12] });
+  h.tick();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.log[0].provider, 'chatgpt');
+  h.update({ aiProvider: 'claude' });
+  assert.equal(h.log[0].status, 'cancelled');
+  assert.equal(h.log[0].detail, 'Switched to Claude.');
+  h.tick();
+  assert.equal(h.sent.length, 1, 'ChatGPT gets nothing more');
+  assert.deepEqual(Array.from(h.claudeSent, x => [x.model, x.effort]), [['opus', 'xhigh']]);
+  assert.deepEqual([h.log[1].provider, h.log[1].model, h.log[1].effort], ['claude', 'opus', 'xhigh']);
+  h.answer();
+  assert.equal(h.chat().provider, 'claude');
+  h.update({ allies: [29], myHero: 29 });
+  h.tick();
+  assert.deepEqual(Array.from(h.claudeSent, x => [x.model, x.effort]), [['opus', 'xhigh'], ['opus', 'max']], 'a game plan uses the plan reasoning');
+  h.update({ codexEffort: 'low', codexPlanEffort: 'low' });
+  h.tick();
+  assert.equal(h.claudeSent.length, 2, 'ChatGPT settings do not refresh a Claude answer');
 });
 
 test('the local order appears immediately, then accepts only current picks and eligible backups', t => {

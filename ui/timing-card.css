@@ -51,6 +51,18 @@
 .tc-after small:last-child { margin-left: auto; font-size: 11px; }
 .tc-after img, .tc-after .timing-gem { width: 27px; height: 20px; }
 .tc-end { line-height: 56px; text-align: center; font-size: 13px; }
+.tc-start { height: 94px; padding: 6px 10px 0; border-top: 1px solid #9fe8e066; background: linear-gradient(110deg,#1f3a39,#111a1c); }
+.tc-start header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.tc-start header b { color: #b9fff0; font-size: 13px; }
+.tc-start header small { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-start-items { display: flex; align-items: center; gap: 4px; }
+.tc-start .tc-start-items { height: 36px; margin-top: 6px; }
+.tc-start-items span { position: relative; display: block; flex: none; }
+.tc-start-items img, .tc-start-items .timing-gem { display: block; width: 32px; height: 24px; object-fit: cover; box-shadow: 0 0 0 1px #6fb2a6; }
+.tc-start-items b { position: absolute; right: 0; bottom: 0; padding: 0 2px; font-size: 10.5px; line-height: 12px; background: #000c; color: #fff; }
+.tc-start-items .owned img, .tc-start-items .owned .timing-gem { opacity: .4; }
+.tc-start-items .owned::after { content: '✓'; position: absolute; left: 2px; top: 0; color: #8affd8; font: 700 13px/1 "Segoe UI", sans-serif; }
+.tc-start-names { display: block; padding-top: 5px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tc-picker {
   background: linear-gradient(135deg,#2c404b,#111a22); color: #f7fcff;
   font: 600 14px/1.1 "Segoe UI",sans-serif; padding: 6px 7px; border: 1px solid #9bacb7;

@@ -509,7 +509,7 @@ function createCodexCli({ home, workDir, locate = findCodex, onChange = () => {}
           return;
         }
         const limit = isLimitError(message);
-        const error = new Error(isAuthError(message) && !limit ? 'ChatGPT sign-in has expired or is missing. Sign in again in Connections.' : message);
+        const error = new Error(isAuthError(message) && !limit ? 'ChatGPT sign-in has expired or is missing. Sign in again in Settings.' : message);
         error.auth = isAuthError(message) && !limit;
         if (limit) { error.limit = true; error.resetAt = limitResetAt(message)?.toISOString() || null; }
         // Show the account as signed out before the error reaches the app.
@@ -529,4 +529,6 @@ function createCodexCli({ home, workDir, locate = findCodex, onChange = () => {}
   return { refresh, signIn, cancelSignIn, signOut, listModels, ask, cancel, status, close };
 }
 
-module.exports = { createCodexCli, findCodex, readAccount, shortError, isAuthError, isLimitError, limitResetAt, AUTH_URL };
+module.exports = { createCodexCli, findCodex, readAccount, shortError, isAuthError, isLimitError, limitResetAt, AUTH_URL,
+  // Shared with the Claude Code client.
+  ASK_INSTRUCTIONS, killTree, runCapture, isFile };

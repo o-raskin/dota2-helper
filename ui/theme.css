@@ -1,66 +1,130 @@
-/* Shared client palette and scene for both windows. */
+/* Shared materials for the board and the mini window. */
 :root {
   color-scheme: dark;
-  --bg: #111416;
-  --panel: #24282b;
-  --panel-raised: #343a3e;
-  --panel-soft: #191c1e;
-  --line: #41474b;
-  --line-soft: #33383a;
-  --text: #e6e7e3;
-  --muted: #bcc4c4;
-  --subtle: #a4acad;
-  --accent: #c1d9dd;
-  --accent-soft: #323a3e;
-  --mint: #b3cf83;
-  --mint-soft: #2a3924;
-  --enemy: #ef9580;
-  --edge: #778689;
-  --paper: #f2f1ed;
+  --bg: #0e1217;
+  --panel: #222a32;
+  --panel-raised: #39434f;
+  --panel-soft: #151c23;
+  --line: #ffffff30;
+  --line-soft: #ffffff17;
+  --text: #f0f4f7;
+  --muted: #c3cfdb;
+  --subtle: #a7b7c7;
+  --accent: #a6e5ff;
+  --accent-soft: #293d55;
+  --mint: #b1ee98;
+  --mint-soft: #203c32;
+  --enemy: #ff9989;
+  --edge: #8bafca;
+  --paper: #fff;
   --body: DDradiance, "Segoe UI", sans-serif;
   --display: DDreaver, Cambria, Georgia, serif;
-  --shadow: 0 15px 48px #0008;
-  --sky: linear-gradient(#0d101254, transparent 25%, #090b0c0d 52%, #06070899 90%),
-         url(./assets/ridge.svg) center / 100% 100% no-repeat,
-         radial-gradient(ellipse 57% 54% at 6% 46%, #788587b8, transparent 80%),
-         radial-gradient(ellipse 57% 53% at 89% 41%, #24292db8, transparent),
-         linear-gradient(167deg, transparent 14%, #596668aa 41%, transparent 77%),
-         linear-gradient(174deg, #24292d, var(--bg) 80%);
+  --shadow: 0 4px 16px #0009, 0 1px 3px #000b;
+  --grain: url(./assets/steel.svg);
+  --steel: var(--grain), linear-gradient(165deg,#ffffff0c,transparent 45%), linear-gradient(#161920,#393f4a);
+  --bevel: inset 0 1px 1px #ffffff40, inset 0 -1px 1px #0005, 0 2px 5px #0007;
+  --control: linear-gradient(#566471,#313d47);
+  --selected: linear-gradient(100deg,#527ab5bd,#3f76bc25 85%,transparent);
+  --sky: radial-gradient(ellipse 62% 64% at 21% 39%, #4e707d, transparent 87%),
+         radial-gradient(ellipse 47% 58% at 87% 20%, #493d43, transparent 93%),
+         linear-gradient(155deg,#213240,#18212b 48%,#0d1117 82%);
   font: 400 14px/1.38 var(--body);
   font-synthesis: none;
+}
+html {
+  scrollbar-color: #738592 #0c1016;
+  scrollbar-width: thin;
 }
 body {
   color: var(--text);
   background: var(--sky);
   background-attachment: fixed;
-  scrollbar-color: #596165 var(--bg);
+}
+body::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(#0b101570,transparent 34%,#090b0ee6 95%),
+              url(./assets/ridge.svg) center / 100% 100% no-repeat;
+  filter: blur(4px);
+  pointer-events: none;
 }
 button, textarea, select, input { font-family: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: .55; cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.phoenix { width: 43px; height: 43px; object-fit: contain; filter: drop-shadow(0 2px 7px #0009); }
+.phoenix {
+  width: 43px;
+  height: 43px;
+  object-fit: contain;
+  filter: brightness(1.55) saturate(1.6) drop-shadow(0 0 5px #ff6924) drop-shadow(0 0 13px #ff4d1ec4);
+}
+.phoenix-embers {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  pointer-events: none;
+  font-size: var(--phoenix-size);
+}
+.phoenix-embers i {
+  position: absolute;
+  left: -.019em;
+  top: -.05em;
+  width: .038em;
+  height: .115em;
+  opacity: 0;
+  border-radius: 50% 50% 60% 35%;
+  background: linear-gradient(#fffddd, #ffbe40 30%, #ff530a 65%, #ff310000);
+  box-shadow: 0 0 .045em #ff8021, 0 .02em .12em .025em #ff3600bb;
+}
+/* The diagonal inlays stay at the edges as the translated label grows. */
 .pick-green {
-  color: #f3ffde;
+  position: relative;
+  overflow: hidden;
+  color: white;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 44px;
-  padding: 10px 24px;
-  background: linear-gradient(#659934, #5d932b 45%, #40661f);
-  border: 1px solid #8fb34a;
-  border-bottom-color: #2e4717;
-  border-radius: 1px;
-  box-shadow: inset 0 1px 0 #d1ff9266, inset 0 -1px 0 #a7fb5733, 0 3px 8px #0009;
-  text-shadow: 0 2px 3px #122608, 0 0 5px #214c0e;
-  font: 700 16px/1.2 var(--body);
-  letter-spacing: 1.4px;
+  min-height: 46px;
+  padding: 10px 26px;
+  background:
+    linear-gradient(38deg,transparent 18%,#00493942 18.3%,#d2ffcc55 18.9%,transparent 19.5%),
+    linear-gradient(-40deg,transparent 19%,#00493942 19.3%,#d2ffcc55 20%,transparent 20.6%),
+    var(--grain), radial-gradient(ellipse at 50% 120%,#b4ffda47,transparent 75%),
+    linear-gradient(#86eb8d,#3fba76 52%,#2c8478);
+  border: 1px solid #a7e9ad;
+  border-bottom-color: #537d85;
+  border-radius: 0;
+  box-shadow: inset 0 1px #e2ffcf80, inset 0 -1px #4abeba94, 0 0 0 2px #254573, 0 0 12px #3982f685, 0 4px 8px #0009;
+  text-shadow: 0 2px 3px #183d35, 0 0 7px #105839;
+  font: 700 17px/1.15 var(--body);
+  letter-spacing: 1.65px;
   text-transform: uppercase;
-  transition: filter .12s, box-shadow .12s;
+  transition: filter .18s, box-shadow .22s;
 }
-.pick-green:hover:enabled { filter: brightness(1.14); border-color: #b8ef7a; box-shadow: 0 0 18px #69b83350; }
-.pick-green:active:enabled { filter: brightness(.92); }
+.pick-green:is(:hover,:focus-visible):enabled {
+  filter: brightness(1.1);
+  box-shadow: inset 0 1px #f2ffe4, 0 0 0 2px #598fd6, 0 0 20px #6ba3ffad, 0 0 32px #58f29b3b;
+}
+.pick-green:active:enabled { filter: brightness(.88); }
+.pick-green:is(:hover,:focus-visible):enabled::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 30%, #ddfff133 46%, #fff8 49%, #c0ffee38 52%, transparent 69%);
+  animation: pick-shine .68s ease-out;
+  transform: translateX(100%);
+}
+@keyframes pick-shine {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@keyframes ember {
+  0%, 100% { opacity: .4; }
+  50% { opacity: .95; }
+}
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

@@ -1,6 +1,8 @@
-const DEFAULT_STATE = Object.freeze({ heroPool: [], allies: [], enemies: [], banned: [], role: 'any', side: 'unknown', patch: '', rank: '', notes: '', comfort: {}, rolePools: {}, layoutId: null, includeScreenshot: false, matchType: 'ranked', autoAsk: true, codexModel: '', codexEffort: 'medium', codexPlanEffort: 'medium', codexReviewEffort: 'high', briefStyle: 'short', miniWindow: false, autoMini: true, miniPosition: null, categoryRoles: {}, heroRoles: {}, dismissedInsights: [], banList: [], myHero: null });
+const DEFAULT_STATE = Object.freeze({ heroPool: [], allies: [], enemies: [], banned: [], role: 'any', side: 'unknown', patch: '', rank: '', notes: '', comfort: {}, rolePools: {}, layoutId: null, includeScreenshot: false, matchType: 'ranked', autoAsk: true, aiProvider: 'chatgpt', codexModel: '', codexEffort: 'medium', codexPlanEffort: 'medium', codexReviewEffort: 'high', claudeModel: '', claudeEffort: 'medium', claudePlanEffort: 'medium', claudeReviewEffort: 'high', briefStyle: 'short', miniWindow: false, autoMini: true, miniPosition: null, categoryRoles: {}, heroRoles: {}, dismissedInsights: [], banList: [], myHero: null });
 
 const effort = (input, field) => ['low', 'medium', 'high'].includes(input[field]) ? input[field] : DEFAULT_STATE[field];
+// Claude has two more reasoning levels above high.
+const claudeEffort = (input, field) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(input[field]) ? input[field] : DEFAULT_STATE[field];
 
 const POSITIONS = ['1', '2', '3', '4', '5'];
 // A category maps to one position, to the pool without a position, to your ban
@@ -54,8 +56,10 @@ function cleanState(input = {}, heroes = []) {
     includeScreenshot: input.includeScreenshot === true,
     // Chosen by you each game: ranked, unranked, turbo, or a match against bots.
     matchType: ['ranked', 'unranked', 'turbo', 'bots'].includes(input.matchType) ? input.matchType : 'ranked',
-    // Ask ChatGPT again after every ally or enemy pick (in the background).
+    // Ask the assistant again after every ally or enemy pick (in the background).
     autoAsk: input.autoAsk !== false,
+    // Who answers asks and match reviews: ChatGPT (Codex CLI) or Claude (Claude Code).
+    aiProvider: input.aiProvider === 'claude' ? 'claude' : 'chatgpt',
     autoProfiles: input.autoProfiles !== false,
     readBanChat: input.readBanChat !== false,
     uiLocale: input.uiLocale === 'ru' ? 'ru' : 'en',
@@ -65,7 +69,12 @@ function cleanState(input = {}, heroes = []) {
     codexEffort: effort(input, 'codexEffort'),
     codexPlanEffort: effort(input, 'codexPlanEffort'),
     codexReviewEffort: effort(input, 'codexReviewEffort'),
-    // ChatGPT gets the short brief unless you choose the full evidence.
+    // Optional Claude model or alias (opus, sonnet[1m]); empty uses Claude Code's default.
+    claudeModel: /^[\w.:[\]-]{1,64}$/.test(String(input.claudeModel ?? '')) ? String(input.claudeModel) : '',
+    claudeEffort: claudeEffort(input, 'claudeEffort'),
+    claudePlanEffort: claudeEffort(input, 'claudePlanEffort'),
+    claudeReviewEffort: claudeEffort(input, 'claudeReviewEffort'),
+    // The assistant gets the short brief unless you choose the full evidence.
     briefStyle: input.briefStyle === 'full' ? 'full' : 'short',
     // The always-on-top mini window: whether you want it during drafts, and where you left it.
     miniWindow: input.miniWindow === true,

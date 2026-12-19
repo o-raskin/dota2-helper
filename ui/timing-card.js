@@ -1,5 +1,6 @@
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+// Before the horn Dota counts down: -0:45.
+export const clock = seconds => (seconds < 0 ? '-' : '') + Math.floor(Math.abs(seconds) / 60) + ':' + String(Math.abs(seconds) % 60).padStart(2, '0');
 export const rate = item => Math.round(item.count * 100 / item.logs) + '%';
 export const itemImage = src => src ? `<img src="${esc(src)}" alt="">` : '<span class="timing-gem" aria-hidden="true">◆</span>';
 
@@ -37,6 +38,20 @@ function nextPurchase(plan, t, live) {
   </div>`;
 }
 
+/** Starting items, most common first. Items already in the inventory are dimmed and ticked. */
+export function startItems(start, t, { names = true } = {}) {
+  return `<div class="tc-start-items">${start.items.map(item => `<span class="${item.owned ? 'owned' : ''}" title="${esc(item.name)}${item.count > 1 ? ' ×' + item.count : ''}${item.games ? ' · ' + item.games.toLocaleString() + t(' games', ' игр') : ''}">
+      ${itemImage(item.icon)}${names ? `<small>${esc(item.name)}</small>` : ''}${item.count > 1 ? `<b>×${item.count}</b>` : ''}</span>`).join('')}</div>`;
+}
+
+function startList(start, t) {
+  return `<div class="tc-start">
+    <header><b>${t('Starting items','Стартовая закупка')}</b><small>${start.source === 'stratz' ? 'STRATZ · ' + esc(start.label) : t('League games','Турниры')}</small></header>
+    ${startItems(start, t, { names: false })}
+    <small class="tc-start-names">${start.items.map(item => esc(item.name) + (item.count > 1 ? ' ×' + item.count : '')).join(' · ')}</small>
+  </div>`;
+}
+
 function threatPicker({ options, enemies, locale }) {
   const labels = { invis_sword:'Shadow', silver_edge:'Silver', glimmer_cape:'Glimmer', orchid:'Orchid',
     bloodthorn:'Thorn', butterfly:'Butterfly', ghost:'Ghost', ethereal_blade:'Ethereal', aeon_disk:'Aeon',
@@ -49,13 +64,13 @@ function threatPicker({ options, enemies, locale }) {
   </div>`;
 }
 
-export function timingCard({ heroId, name, patch, locale, scope, point, sample, item, plan }) {
+export function timingCard({ heroId, name, patch, locale, scope, point, sample, item, plan, start }) {
   const ru = locale === 'ru';
   const t = (en, ruText) => ru ? ruText : en;
   const keys = ['lh', 'gpm', 'xpm'];
   const role = scope === 'any' ? t('All roles','Все роли') : t('Pos.','Поз.') + ' ' + scope;
   const time = sample ? (sample.paused ? 'Ⅱ ' : '') + clock(sample.seconds) : t('Preview','Пример');
-  return `<section class="timing-card${plan ? ' with-plan' : ''}">
+  return `<section class="timing-card${plan || start ? ' with-plan' : ''}">
     <div class="tc-head">
       <img src="./assets/heroes/${Number(heroId)}.png" alt="">
       <div><b>${esc(name)}</b><small>${role}${point ? ' · ' + t('League','Турниры') + ' × ' + point.count : ''} · ${esc(patch)}</small></div>
@@ -68,7 +83,7 @@ export function timingCard({ heroId, name, patch, locale, scope, point, sample, 
       ${point ? `<strong>${t('By','К')} ${point.minute}:00</strong>${keys.map(k => `<strong>${point[k].median}</strong>`).join('')}`
         : `<small class="tc-sparse">${t('Too few games at this minute', 'Мало игр для сравнения к этой минуте')}</small>`}
     </div>
-    ${plan ? nextPurchase(plan, t, !!sample) : `<div class="tc-item">${item
+    ${start ? startList(start, t) : plan ? nextPurchase(plan, t, !!sample) : `<div class="tc-item">${item
       ? `${itemImage(item.icon)}<b>${esc(item.name)}</b><small>${sample ? t('Stats','Стат.') : rate(item)}</small><strong>${clock(item.median)}</strong>`
       : `<small>${t('No common purchase for this interval','Нет частой покупки в этом интервале')}</small>`}</div>`}
   </section>`;

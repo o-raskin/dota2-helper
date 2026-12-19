@@ -42,7 +42,7 @@ function createBanReader() {
       if (!buffer.includes('\n')) return;
       try {
         const rows = JSON.parse(buffer);
-        const ids = parseBanMessages(rows.join('\n'), pending.heroes);
+        const ids = parseBanMessages(rows.join('\n'), pending.heroes, { ocr: true });
         clearTimeout(pending.timeout);
         pending.resolve(ids);
         pending = null;
@@ -56,7 +56,9 @@ function createBanReader() {
   function read(png, heroes) {
     if (!ready() || !Buffer.isBuffer(png) || !png.length || png.length > 4 * 1024 * 1024) return Promise.resolve(null);
     clearTimeout(idle);
-    next = Date.now() + 800;
+    // The capture renderer has already filtered unchanged frames. Allow
+    // confirmation on the next portrait scan, with just one request in flight.
+    next = Date.now() + 180;
     return new Promise(resolve => {
       pending = { heroes, resolve, timeout: setTimeout(() => { next = Date.now() + 30000; close(); }, 6500) };
       try {

@@ -26,10 +26,33 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     try {
         $reader = Wait-WinRtResult ($decoder::CreateAsync($stream)) $decoder
         $image = Wait-WinRtResult ($reader.GetSoftwareBitmapAsync()) $bitmap
+        $english = @()
         $lines = foreach ($engine in $engines) {
             $matchesFound = Wait-WinRtResult ($engine.RecognizeAsync($image)) $result
+            if ($engine.RecognizerLanguage.LanguageTag -like 'en-*') { $english = $matchesFound.Lines }
             foreach ($row in $matchesFound.Lines) {
-                if ($row.Text -match 'banned|запрещ') { $row.Text }
+                if ($row.Text -notmatch 'banne[dao]|запрещ') { continue }
+                $words = @($row.Words)
+                if (-not $words.Count) { continue }
+                $first = $words[0].BoundingRect
+                # Ignore fragments after a player name or chat channel.
+                if ($first.X -gt 80) { continue }
+                $row.Text
+                # Windows may split a Russian label and Latin name into
+                # separate columns. Pair words only along the same baseline.
+                if ($row.Text -notmatch '^Запрещ[её]н\s+герой\b' -or $words.Count -lt 2) { continue }
+                $label = $words[1].BoundingRect
+                $end = $label.X + $label.Width
+                $parts = foreach ($fragment in $english) {
+                    foreach ($word in $fragment.Words) {
+                        $box = $word.BoundingRect
+                        if ($box.X -ge ($end - 3) -and [Math]::Abs($box.Y - $first.Y) -lt 12) { $word }
+                    }
+                }
+                if ($parts -and $parts[0].BoundingRect.X -lt ($end + 44)) {
+                    $name = (($parts | Sort-Object { $_.BoundingRect.X } | ForEach-Object { $_.Text }) -join ' ') -replace '^[•.:-]\s*',''
+                    "Запрещён герой: $name"
+                }
             }
         }
         [Console]::WriteLine((ConvertTo-Json -InputObject @($lines) -Compress))

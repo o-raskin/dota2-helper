@@ -73,6 +73,13 @@ test('changing position reorders live picks, patch list and bots without changin
     assert.match(buildBrief(state,heroes),/STRATZ all ranks/);
     assert.doesNotMatch(buildBrief({...state,patch:'7.40'},heroes),/STRATZ|DotaTrack/);
   }
+  // With STRATZ connected, the same rates carry the player's rank bracket as their source.
+  const ranked = {...scoped,position:{...scoped.position,label:'Legend–Ancient'}};
+  const rankedState = {role:'5',heroPool:[5,26],stats:{meta:ranked},matchType:'ranked'};
+  assert.equal(recommend(rankedState,heroes)[0].evidence.signals.position.source,'Legend–Ancient');
+  assert.match(buildBrief(rankedState,heroes),/Pos WR = STRATZ Legend–Ancient\./);
+  assert.doesNotMatch(buildBrief(rankedState,heroes),/STRATZ all ranks/);
+  assert.equal(recommend({role:'5',heroPool:[5,26],stats:{meta:scoped},matchType:'ranked'},heroes)[0].evidence.signals.position.source,null);
   const s = signals(scoped,5,'5',.5);
   assert.equal(s.pickChange,2);
   assert.equal(s.seven.rate,48);

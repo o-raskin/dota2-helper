@@ -4,26 +4,71 @@
   const video = document.getElementById('capture-video');
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', { willReadFrequently: true, alpha: false, colorSpace: 'srgb', colorType: 'unorm8' });
-  // Dota lays the pregame chat out in a centred 1920 x 1080 coordinate space.
-  // Include a margin for the different 16:10 / 4:3 layouts and UI scaling.
-  function chatCrop(width, height) {
+  // Dota places chat on either side of Friends and Foes. Use the channel
+  // label on the black footer to locate the history above the input box.
+  const probe = document.createElement('canvas');
+  const panel = document.createElement('canvas');
+  let previousChat = null;
+  function footerScore(pixels, stride, x) {
+    let dark = 0, bright = 0;
+    for (let y = 180; y < 204; y++) {
+      for (let col = x + 6; col < x + 75; col++) {
+        const i = (y * stride + col) * 4;
+        const light = pixels[i] + pixels[i + 1] + pixels[i + 2];
+        if (light < 95) dark++;
+        if (light > 390) bright++;
+      }
+    }
+    return dark + Math.min(200, bright) * 4;
+  }
+  function chatCrop(width, height, now = Date.now()) {
     const scale = height / 1080;
     const ratio = width / height;
-    // #Chat is left of #GridTeamComp in #BottomPanels. The right inset
-    // belongs to the whole row, not to the chat itself.
     const inset = ratio >= 1.7 ? 200 : ratio >= 1.5 ? 103 : 12;
-    const composition = ratio >= 1.5 ? 383 : 330;
-    const rowRight = Math.min(width, width / 2 + 960 * scale) - inset * scale;
-    const chatRight = rowRight - (composition + 8) * scale;
-    const left = Math.max(0, chatRight - 577 * scale);
-    const right = Math.min(width, chatRight + 28 * scale);
-    const panel = document.createElement('canvas');
-    panel.width = 1210;
-    panel.height = 488;
+    const gap = ratio >= 1.5 ? 391 : 338;
+    const right = Math.min(width, width / 2 + 960 * scale) - inset * scale;
+    // The 16:10 strategy screen moves the entire row 85 units to the right.
+    const shifts = inset === 103 ? [0, -gap, 85, 85 - gap] : [0, -gap];
+    const left = right - (486 + gap) * scale;
+    if (left < 0) return;
+    const stride = 486 + gap + Math.max(...shifts);
+    if (probe.width !== stride) probe.width = stride;
+    if (probe.height !== 208) probe.height = 208;
+    const sample = probe.getContext('2d', { alpha: false, willReadFrequently: true });
+    sample.drawImage(video, left, height - 224 * scale, stride * scale, 208 * scale, 0, 0, stride, 208);
+    const pixels = sample.getImageData(0, 0, stride, 208).data;
+    let x = 0, best = -1;
+    for (const shift of shifts) {
+      const score = footerScore(pixels, stride, gap + shift);
+      if (score > best) { x = gap + shift; best = score; }
+    }
+    // Compare only bright strokes in the message history, ignoring the
+    // animated background and input caret. Keep one small mask in memory.
+    const mask = new Uint8Array(236 * 88);
+    const old = previousChat;
+    let differences = 0, n = 0;
+    for (let row = 0; row < 176; row += 2) {
+      for (let col = x; col < x + 472; col += 2) {
+        const i = (row * stride + col) * 4;
+        const bit = Number(pixels[i] + pixels[i + 1] + pixels[i + 2] > 300);
+        if (old && old.mask[n] !== bit) differences++;
+        mask[n++] = bit;
+      }
+    }
+    const changed = !old || old.x !== x || old.stride !== stride || differences >= 8 || now - old.at >= 5000;
+    // A changed frame always needs a second independent OCR pass. A slow
+    // retry also picks up faint changes below the threshold.
+    if (!changed && !old.verify && now - old.at < 3000) return;
+    const start = Math.max(0, left + (x - 9) * scale);
+    const end = Math.min(width, left + (x + 491) * scale);
+    if (panel.width !== 1000) panel.width = 1000;
+    if (panel.height !== 352) panel.height = 352;
     const ctx = panel.getContext('2d', { alpha: false, colorSpace: 'srgb' });
     ctx.filter = 'grayscale(1) contrast(1.5)';
-    ctx.drawImage(video, left, height - 256 * scale, right - left, 244 * scale, 0, 0, panel.width, panel.height);
-    return panel.toDataURL('image/png').split(',')[1];
+    ctx.drawImage(video, start, height - 224 * scale, end - start, 176 * scale, 0, 0, panel.width, panel.height);
+    const png = panel.toDataURL('image/png').split(',')[1];
+    previousChat = { mask, stride, x, at: now, verify: changed };
+    return png;
   }
   const BORDERLESS = 'Restore Dota 2 and use its Borderless Window / Desktop Friendly display mode, then try again.';
   let stream = null, starting = null, pending = null, callbackId = null, lastSequence = -1, lastMediaTime = -1;
@@ -38,6 +83,7 @@
     if (stream) for (const track of stream.getTracks()) track.stop();
     stream = null;
     video.srcObject = null;
+    previousChat = null;
     lastSequence = -1;
     lastMediaTime = -1;
   }
@@ -95,8 +141,8 @@
         dataUrl: pending.strip ? undefined : canvas.toDataURL('image/png'), pixelFormat: 'rgba', colorSpace: 'srgb', sourceColorSpace, frameSequence: metadata.presentedFrames,
         mediaTime: metadata.mediaTime, capturedAt: Date.now() };
       if (request.strip && request.bans) {
-        try { frame.banCrop = chatCrop(width, height); } catch { /* Portraits still work without OCR. */ }
-      }
+        try { frame.banCrop = chatCrop(width, height, frame.capturedAt); } catch { /* Portraits still work without OCR. */ }
+      } else if (request.strip) previousChat = null;
       clearTimeout(request.timer);
       pending = null;
       lastSequence = metadata.presentedFrames;

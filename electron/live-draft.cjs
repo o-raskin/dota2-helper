@@ -46,8 +46,8 @@ function pickBudget(seconds, expectedMs) {
     timeoutMs: seconds === null ? 22000 : Math.min(25000, Math.max(1000, remaining)) };
 }
 
-function estimateMs(entries, model, effort) {
-  const times = entries.filter(row => row.kind === 'pick' && row.model === model && row.effort === effort &&
+function estimateMs(entries, model, effort, provider = 'chatgpt') {
+  const times = entries.filter(row => row.kind === 'pick' && (row.provider || 'chatgpt') === provider && row.model === model && row.effort === effort &&
     row.status === 'answered' && row.elapsedMs > 0).slice(0, 8).map(row => row.elapsedMs).sort((a,b) => a - b);
   if (!times.length) return 8500;
   const mid = Math.floor(times.length / 2);

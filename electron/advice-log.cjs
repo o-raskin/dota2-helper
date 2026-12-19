@@ -21,6 +21,8 @@ function clean(value) {
     draftKey: text(value.draftKey, 80), mode: value.mode, kind: ['plan', 'review'].includes(value.kind) ? value.kind : 'pick', auto: value.auto === true,
     role: /^[1-5]$/.test(value.role) ? String(value.role) : 'any', side: ['radiant', 'dire'].includes(value.side) ? value.side : 'unknown',
     patch: text(value.patch, 30), sample: text(value.sample, 120), model: text(value.model, 64), effort: text(value.effort, 20),
+    // Entries from before Claude was added were all ChatGPT.
+    provider: value.provider === 'claude' ? 'claude' : 'chatgpt',
     allies: heroes(value.allies, 5), enemies: heroes(value.enemies, 5), bans: heroes(value.bans, 40), myHero: hero(value.myHero),
     screenshot: ['requested', 'attached', 'unavailable'].includes(value.screenshot) ? value.screenshot : 'off',
     prompt: text(value.prompt, 250000), answer: text(value.answer, 20000), pick: hero(value.pick), backups: heroes(value.backups, 3),

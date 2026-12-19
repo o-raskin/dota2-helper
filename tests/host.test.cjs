@@ -205,3 +205,13 @@ test('cleanState keeps the match type, auto-ask and Codex settings you chose', (
   assert.equal(state.codexEffort, 'low');
   for (const type of ['ranked', 'unranked', 'turbo', 'bots']) assert.equal(cleanState({ matchType: type }, HEROES).matchType, type);
 });
+
+test('cleanState keeps the assistant and the Claude settings you chose, and defaults the rest', () => {
+  const fresh = cleanState({}, HEROES);
+  assert.deepEqual([fresh.aiProvider, fresh.claudeModel, fresh.claudeEffort, fresh.claudePlanEffort, fresh.claudeReviewEffort], ['chatgpt', '', 'medium', 'medium', 'high']);
+  const chosen = cleanState({ aiProvider: 'claude', claudeModel: 'sonnet[1m]', claudeEffort: 'xhigh', claudePlanEffort: 'max', claudeReviewEffort: 'low' }, HEROES);
+  assert.deepEqual([chosen.aiProvider, chosen.claudeModel, chosen.claudeEffort, chosen.claudePlanEffort, chosen.claudeReviewEffort], ['claude', 'sonnet[1m]', 'xhigh', 'max', 'low']);
+  const odd = cleanState({ aiProvider: 'gemini', claudeModel: 'opus; rm -rf', claudeEffort: 'ultra', claudePlanEffort: 3, claudeReviewEffort: null }, HEROES);
+  assert.deepEqual([odd.aiProvider, odd.claudeModel, odd.claudeEffort, odd.claudePlanEffort, odd.claudeReviewEffort], ['chatgpt', '', 'medium', 'medium', 'high']);
+  assert.equal(cleanState({ codexEffort: 'xhigh' }, HEROES).codexEffort, 'medium', 'ChatGPT keeps its own three levels');
+});

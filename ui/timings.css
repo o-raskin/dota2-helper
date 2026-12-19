@@ -37,8 +37,10 @@
 }
 .tm-graph { position: relative; margin: 8px 20px 0; }
 .tm-graph svg { width: 100%; height: clamp(106px,14vh,175px); display: block; margin-bottom: 48px; }
+/* One cell per point, so each label sits under its point; only every fifth (or tenth) minute has one. */
 .tm-ticks { position: absolute; inset: 0 0 -48px; display: flex; }
-.tm-ticks button { flex: 1; padding: 0 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: end; color: var(--muted); }
+.tm-ticks > span { position: relative; flex: 1; min-width: 0; }
+.tm-ticks button { position: absolute; top: 0; bottom: 0; left: 50%; width: 52px; transform: translateX(-50%); padding: 0 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: end; color: var(--muted); }
 .tm-ticks b { color: var(--text); }
 .tm-ticks button:hover { background: #87d5ff0e; color: white; }
 .tm-ticks button[aria-pressed=true] { color: #adf7ff; font-weight: bold; background: linear-gradient(transparent,#86c6e41f); }
@@ -48,6 +50,16 @@
   background: linear-gradient(#76cce333 41%,#8de4ed 41% 59%,#76cce333 59%);
 }
 .tm-items { padding-bottom: 8px; }
+.tm-start { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 2px 22px 14px; }
+.tm-start > b { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.tm-start > small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.tm-start .tc-start-items { flex-wrap: wrap; gap: 8px 14px; }
+.tm-start .tc-start-items span { display: flex; align-items: center; gap: 7px; }
+.tm-start .tc-start-items img, .tm-start .tc-start-items .timing-gem { width: 36px; height: 27px; }
+.tm-start .tc-start-items b { position: static; padding: 0; background: none; color: var(--paper); font-size: 13px; }
+.tm-start .tc-start-items small { color: var(--text); font-size: 14px; }
+.tm-rank-items { list-style: none; margin: 0; padding: 0; }
+.tm-purchases .tm-rank-note { padding: 4px 22px 0; font-size: 13px; color: var(--muted); }
 .tm-row {
   width: 100%; display: grid; grid-template-columns: minmax(190px,1.7fr) .75fr 1fr 1fr;
   align-items: center; gap: 8px; padding: 7px 22px; text-align: left; font-size: 15px; border-top: 1px solid #ffffff0f;

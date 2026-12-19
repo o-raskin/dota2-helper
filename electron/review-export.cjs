@@ -31,8 +31,8 @@ function captureDiagnostics(vision, nameOf) {
 }
 
 /**
- * The review file: the lineup and result, what Draft Desk and ChatGPT
- * suggested, and the measured evidence before and after your pick.
+ * The review file: the lineup and result, what Draft Desk and the AI assistant
+ * (ChatGPT or Claude) suggested, and the measured evidence before and after your pick.
  */
 function buildReview({ entry, nameOf, before = null, after = null, chat = null, capture = null, version = '', stats = {}, current = false, exportedAt = new Date().toISOString() }) {
   const names = ids => (Array.isArray(ids) ? ids : []).map(nameOf);
@@ -54,7 +54,8 @@ function buildReview({ entry, nameOf, before = null, after = null, chat = null, 
       yourPickRank: entry.rank, candidates: entry.candidates,
       note: entry.rank ? `${me} was #${entry.rank} of ${entry.candidates} on the shortlist when you picked.` : `${me} was not on the shortlist (outside your pool or position, or picked before the shortlist had it).`,
     },
-    chatGPT: asked ? {
+    aiAssistant: asked ? {
+      ...(chat?.assistant ? { assistant: chat.assistant } : {}),
       pick: entry.chat ? nameOf(entry.chat.pick) : chat.pick || null,
       backups: entry.chat ? names(entry.chat.backups) : chat.backups || [],
       youTookIt: entry.chat ? entry.chat.pick === entry.myHero : null,
@@ -71,7 +72,7 @@ function buildReview({ entry, nameOf, before = null, after = null, chat = null, 
 /** The question that opens the Codex chat. It names the file; Codex reads it from the folder. */
 function reviewPrompt(fileName) {
   return `Review my Dota 2 draft in ${fileName}, exported by Draft Desk. Only read the file; change nothing. `
-    + 'Was my pick right for this lineup? Compare it with Draft Desk’s shortlist and ChatGPT’s pick using the measured numbers in the file, '
+    + 'Was my pick right for this lineup? Compare it with Draft Desk’s shortlist and the AI assistant’s pick using the measured numbers in the file, '
     + 'say what you would have picked and why, and give me one thing to do differently next draft. '
     + 'If the screen recognition section shows misread or missing heroes, say so. Keep it short.';
 }

@@ -1,6 +1,7 @@
 import { loadFonts, heroFocus, rationale, releaseMessage } from './presentation.js';
 import { translateControls, localizedLabel } from './locale.js';
 import { createTimingsView } from './timings.js';
+import { mountEmbers } from './phoenix.js';
 const api = window.draftDesk;
 void loadFonts(api);
 const app = document.querySelector('#app');
@@ -9,7 +10,7 @@ const toastRegion = document.querySelector('#toast-region');
 const icons = {
   draft: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   heroes: '<path d="M12 3 4 7v6c0 4 8 8 8 8s8-4 8-8V7z"/><path d="m8 10 4 4 4-4M12 14v5"/>',
-  settings: '<path d="m10 3-1 3-3 1-3 3 2 3v4l4 1 3 3 3-3 4-1v-4l2-3-3-3-3-1-1-3z"/><circle cx="12" cy="12" r="3"/>',
+  settings: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.5 3.3V.5h3v2.8L15.9 4.1 17.5 1.8 20 3.6 18.3 5.9 19.8 7.9 22.5 7 23.4 9.9 20.7 10.8V13.2L23.4 14.1 22.5 17 19.8 16.1 18.3 18.1 20 20.4 17.5 22.2 15.9 19.9 13.5 20.7v2.8h-3v-2.8L8.1 19.9 6.5 22.2 4 20.4 5.7 18.1 4.2 16.1 1.5 17 .6 14.1 3.3 13.2V10.8L.6 9.9 1.5 7 4.2 7.9 5.7 5.9 4 3.6 6.5 1.8 8.1 4.1Z M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   spark: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>',
@@ -33,11 +34,16 @@ const icon = (name, cls = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" cl
 const esc = (value = '') => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let snapshot = null;
 let activeView = 'draft';
+let viewBeforeSettings = 'draft';
 let poolSearch = '';
 let poolFilter = 'selected';
 let connectionGroup = 'all';
 let modal = null;
 let chatTextOpen = false;
+// The code typed from the Claude sign-in page, kept across redraws while sign-in waits.
+let signInCode = '';
+// A STRATZ token typed but not yet sent to the main process. Never stored in the window.
+let stratzToken = '';
 let expandedHero = null;
 let inspectId = null;
 const t = (en, ru) => snapshot?.state.uiLocale === 'ru' ? ru : en;
@@ -61,11 +67,30 @@ let pendingFields = {};
 let calibrationPointer = null;
 let calibrationImage = null;
 const roles = { any: 'Any role', '1': 'Carry', '2': 'Mid', '3': 'Offlane', '4': 'Soft support', '5': 'Hard support' };
-const reasoningFields = [
-  ['codexEffort', 'codex-effort', 'Hero pick'],
-  ['codexPlanEffort', 'codex-plan-effort', 'Game plan'],
-  ['codexReviewEffort', 'codex-review-effort', 'Match review'],
-];
+// The assistant that answers asks and match reviews, and the settings each one keeps.
+const AI_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude' };
+const PROVIDERS = ['chatgpt', 'claude'];
+const aiProvider = () => snapshot?.state?.aiProvider === 'claude' ? 'claude' : 'chatgpt';
+const aiName = (provider = aiProvider()) => AI_NAMES[provider === 'claude' ? 'claude' : 'chatgpt'];
+const reasoningFields = {
+  chatgpt: [['codexEffort', 'codex-effort', 'Hero pick'], ['codexPlanEffort', 'codex-plan-effort', 'Game plan'], ['codexReviewEffort', 'codex-review-effort', 'Match review']],
+  claude: [['claudeEffort', 'claude-effort', 'Hero pick'], ['claudePlanEffort', 'claude-plan-effort', 'Game plan'], ['claudeReviewEffort', 'claude-review-effort', 'Match review']],
+};
+const EFFORT_LEVELS = { chatgpt: ['low', 'medium', 'high'], claude: ['low', 'medium', 'high', 'xhigh', 'max'] };
+const EFFORT_NAMES = { low: ['Low', 'Низкая'], medium: ['Medium', 'Средняя'], high: ['High', 'Высокая'], xhigh: ['Extra high', 'Очень высокая'], max: ['Max', 'Максимальная'] };
+const effortName = value => EFFORT_NAMES[value] ? t(...EFFORT_NAMES[value]) : value || '';
+const MODEL_FIELD = { chatgpt: 'codexModel', claude: 'claudeModel' };
+const DEFAULT_MODEL = { chatgpt: 'Codex default', claude: 'Claude Code default' };
+const defaultModelName = provider => t(DEFAULT_MODEL[provider], { chatgpt: 'По умолчанию в Codex', claude: 'По умолчанию в Claude Code' }[provider]);
+const MODEL_ID = { chatgpt: /^[\w.:-]{1,64}$/, claude: /^[\w.:[\]-]{1,64}$/ };
+const AI_TEXT = {
+  chatgpt: { account: 'ChatGPT account', cli: 'Codex CLI', checking: 'Checking the Codex CLI…', missing: 'Codex CLI not found', signIn: 'Sign in with ChatGPT',
+    about: 'Draft Desk asks ChatGPT in the background through the Codex CLI, with your ChatGPT account. No window opens: the answer appears on the draft board and in the mini window.',
+    note: 'Draft Desk keeps its own Codex sign-in, separate from the Codex app: signing out here leaves the Codex app signed in. The sign-in page opens in your browser, where Google and other sign-in options work. Each ask counts toward your ChatGPT plan’s Codex usage.' },
+  claude: { account: 'Claude account', cli: 'Claude Code', checking: 'Checking Claude Code…', missing: 'Claude Code not found', signIn: 'Sign in with Claude',
+    about: 'Draft Desk asks Claude in the background through Claude Code, with your Claude account. No window opens: the answer appears on the draft board and in the mini window.',
+    note: 'Draft Desk keeps its own Claude Code sign-in, separate from Claude Code and the Claude app: signing out here leaves them signed in. The sign-in page opens in your browser. With a Claude Pro or Max plan each ask counts toward its Claude Code usage limits; an Anthropic Console account is billed per request instead.' },
+};
 const calibrationAnchors = [
   { key: 'radiant-0', team: 'radiant', index: 0, label: 'Radiant · first portrait' },
   { key: 'radiant-4', team: 'radiant', index: 4, label: 'Radiant · last portrait' },
@@ -129,30 +154,43 @@ function render() {
   app.setAttribute('aria-busy', 'false');
   const isRu = snapshot.state.uiLocale === 'ru';
   document.documentElement.lang = isRu ? 'ru' : 'en';
+  const settingsLabel = t('Settings', 'Настройки');
+  const settingsOpen = activeView === 'connections';
+  const miniLabel = t('Mini window', 'Мини-окно');
   const patch = snapshot.stats?.meta?.patch || snapshot.stats?.patch?.name;
   const navItem = (view, label) => `<button type="button" class="nav-button${activeView === view ? ' active' : ''}" data-action="view" data-view="${view}" ${activeView === view ? 'aria-current="page"' : ''}>${label}</button>`;
   const html = `<div class="app-shell${activeView === 'draft' ? ' draft-screen' : ''}">
     <header class="topbar">
-      <button type="button" class="brand" data-action="view" data-view="draft" aria-label="Draft Desk"><img class="phoenix" src="./assets/app.svg" alt=""><span>Draft <b>Desk</b></span></button>
+      <button type="button" class="settings-button" data-action="view" data-view="connections" data-focus="settings"
+        aria-label="${settingsLabel}" aria-pressed="${settingsOpen}" title="${settingsOpen ? t('Close settings', 'Закрыть настройки') : settingsLabel}" ${settingsOpen ? 'aria-current="page"' : ''}>${icon('settings')}</button>
+      <button type="button" class="brand" data-action="view" data-view="draft" aria-label="${t('Home','На главную')}"><span class="crest"><img class="phoenix" src="./assets/app.svg" alt=""></span></button>
       <nav class="navigation" aria-label="Main navigation">
         ${navItem('draft', t('Draft board','Драфт'))}${navItem('timings', t('Timings','Тайминги'))}${navItem('pool', t('Hero pool','Пул'))}
         <button type="button" class="nav-button" data-action="advice-history">${t('Advice history','История')}</button>
-        ${navItem('connections', t('Connections','Настройки'))}
       </nav>
       <div class="topbar-right">
-        ${patch ? `<span class="patch-badge">${esc(patch)} · ${esc(localText(snapshot.stats?.meta?.scope?.label) || t('All ranks','Все ранги'))}</span>` : ''}
+        ${patch ? `<span class="patch-badge" title="${esc(localText(snapshot.stats?.meta?.scope?.label) || t('All ranks','Все ранги'))}">${esc(patch)}</span>` : ''}
         <button type="button" data-action="language" class="language" title="English / Русский" aria-label="English / Русский">${isRu ? 'EN' : 'RU'}</button>
-        <button type="button" class="mini-toggle${snapshot.integration.miniOpen ? ' on' : ''}" data-action="toggle-mini" aria-pressed="${!!snapshot.integration.miniOpen}" title="Ctrl + Shift + F8 · Alt + 1…5">${icon('monitor')}${t('Mini window','Мини-окно')}</button>
+        <button type="button" class="mini-toggle${snapshot.integration.miniOpen ? ' on' : ''}" data-action="toggle-mini" aria-label="${miniLabel}" aria-pressed="${!!snapshot.integration.miniOpen}" title="${miniLabel} · Ctrl + Shift + F8 · Alt + 1…5">${icon('monitor')}</button>
       </div>
     </header>
     <main class="page">${activeView === 'draft' ? draftView() : activeView === 'pool' ? poolView() : activeView === 'timings' ? timingsView.view(snapshot) : connectionsView()}</main>
-    <footer class="statusbar"><div class="statusbar-left"><button type="button" class="statusbar-item" data-action="view" data-view="connections"><span class="status-dot${snapshot.integration?.gsi?.lastReceivedAt ? ' live' : ''}"></span>${esc(gsiLabel())}</button><span class="divider">/</span><span>${poolCount} ${t('in pool','в пуле')}</span><span class="divider">/</span><span>${snapshot.store?.matches ? `${numberLabel(snapshot.store.matches)} ${t('matches','матчей')} · ${esc(dateLabel(snapshot.store.updatedAt))}` : t('Waiting for statistics','Ожидание статистики')}</span></div><span>ChatGPT　Ctrl + Shift + D　　 ${t('Mini','Мини')}　Ctrl + Shift + F8</span></footer>
+    <footer class="statusbar"><div class="statusbar-left"><button type="button" class="statusbar-item" data-action="view" data-view="connections"><span class="status-dot${snapshot.integration?.gsi?.lastReceivedAt ? ' live' : ''}"></span>${esc(gsiLabel())}</button><span class="divider">/</span><span>${poolCount} ${t('in pool','в пуле')}</span><span class="divider">/</span><span>${snapshot.store?.matches ? `${numberLabel(snapshot.store.matches)} ${t('matches','матчей')} · ${esc(dateLabel(snapshot.store.updatedAt))}` : t('Waiting for statistics','Ожидание статистики')}</span></div><span>${aiName()}　Ctrl + Shift + D　　 ${t('Mini','Мини')}　Ctrl + Shift + F8</span></footer>
   </div>`;
   // A new reading of the clock should not interrupt a click, selection or open dropdown.
   const changed = html !== previousDraft;
   if (changed) {
+    // Compare heroes across live board updates, ignoring slot changes and page navigation.
+    const board = app.querySelector('.draft-panel');
+    const picked = board && new Set(Array.from(board.querySelectorAll('[data-hero-id]'), slot => slot.dataset.heroId));
     app.innerHTML = html;
+    mountEmbers(app.querySelector('.crest'));
     if (isRu) translateControls(app);
+    if (picked) {
+      for (const slot of app.querySelectorAll('.hero-slot[data-hero-id]')) {
+        if (!picked.has(slot.dataset.heroId)) slot.classList.add('new-pick');
+      }
+    }
   }
   previousDraft = html;
   const clock = app.querySelector('.pick-clock');
@@ -171,30 +209,21 @@ function draftView() {
   const phase = state.myHero ? t('Strategy','Стратегия') : Number.isInteger(live.seconds) ? t('Pick time','До пика') : t('Hero pick','Выбор героя');
   const names = languageRoles();
   const modes = MATCH_TYPES.map(([key, label]) => `<option value="${key}" ${state.matchType === key ? 'selected' : ''}>${modeName(key, label)}</option>`);
-  const bans = state.banned.map(id => `<span class="ban-chip"${snapshot.chatBans?.includes(id) ? ` title="${t('From chat','Из чата Dota')}"` : ''}>${heroLabel(id)}<button type="button" data-action="remove-hero" data-lane="banned" data-id="${Number(id)}" aria-label="Remove ${heroLabel(id)}">${icon('x')}</button></span>`).join('');
-  const disabled = !(state.allies.length || state.enemies.length || state.banned.length || snapshot.opponents?.some(Boolean));
   return `<div class="draft-layout">
-    <section class="draft-panel" aria-label="Draft board">
-      ${draftLane('allies', t('Your team','Союзники'), state.allies)}
-      <div class="draft-title">${timer}<span class="phase">${phase}</span></div>
-      ${draftLane('enemies', t('The opposition','Соперники'), state.enemies)}
-    </section>
     <div class="draft-controls">
       <div class="role-options" role="group" aria-label="${t('Your position','Ваша позиция')}">${['any','1','2','3','4','5'].map(value =>
         `<button type="button" class="role-button${state.role === value ? ' active' : ''}" data-action="set-role" data-role="${value}" aria-pressed="${state.role === value}" title="${names[value]}">${value === 'any' ? names.any : value + ' · ' + names[value]}</button>`).join('')}</div>
       <select id="draft-mode" data-focus="draft-mode" aria-label="${t('Match type','Режим')}">${modes.join('')}</select>
       <select id="draft-side" data-focus="draft-side" aria-label="${t('Your Dota side','Ваша сторона')}">${[['unknown', t('Side?','Сторона?')], ['radiant','Radiant'], ['dire','Dire']].map(([key,label]) => `<option value="${key}" ${state.side === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
     </div>
+    <section class="draft-panel" aria-label="Draft board">
+      ${draftLane('allies', t('Your team','Союзники'), state.allies)}
+      <div class="draft-title">${timer}<span class="phase">${phase}</span></div>
+      ${draftLane('enemies', t('The opposition','Соперники'), state.enemies)}
+    </section>
     ${prePickStrip()}
     ${snapshot.integration?.vision?.enabled && state.side === 'unknown' ? visionDraftStrip() : ''}
     ${recommendationsPanel()}
-    <div class="draft-tools">
-      <div class="bans"><span class="bans-label">${t('Banned','Баны')}</span>${bans}<button type="button" class="ban-add" data-action="add-hero" data-lane="banned">${icon('plus')}${t('Add ban','Добавить бан')}</button>
-        <button type="button" class="ban-add" data-action="ban-chat">${icon('file')}${t('From chat','Из чата')}</button>
-        ${state.readBanChat && snapshot.integration.vision?.enabled && snapshot.banRead ? `<small class="ban-status">${snapshot.banRead === 'active' ? t('OCR on','OCR вкл.') : t('OCR unavailable · paste text','OCR недоступен · вставьте текст')}</small>` : ''}
-      </div>
-      <button class="button text-button small-button" type="button" data-action="clear-draft" ${disabled ? 'disabled' : ''}>${icon('reset')}${t('Reset picks','Сбросить пики')}</button>
-    </div>
     ${!snapshot.integration?.vision?.enabled || state.side !== 'unknown' ? visionDraftStrip() : ''}
     <div class="draft-details">
       <div>${evidencePanel()}${logPanel()}</div>
@@ -203,7 +232,7 @@ function draftView() {
         ${opponentStrip()}
         <section class="panel context-panel"><div class="panel-header"><div class="panel-title">${icon('file')}<h2>${t('Match settings','Условия матча')}</h2></div></div><div class="context-body">
         <div class="context-grid">${matchContext()}<label><span class="field-label">${t('Patch','Патч')}</span><input id="patch" data-focus="patch" data-state-field="patch" value="${esc(state.patch)}" placeholder="${esc(snapshot.stats?.patch?.name || 'Auto')}" maxlength="30" aria-label="Patch override"/></label></div>
-        <label class="notes-label" for="draft-notes"><span class="field-label">${t('Notes for ChatGPT','Пожелания для ChatGPT')}</span></label><textarea id="draft-notes" data-focus="draft-notes" data-state-field="notes" placeholder="${t('Play style, lane partner or heroes to avoid…','Стиль игры, напарник по линии, нежелательные герои…')}" maxlength="4000">${esc(state.notes)}</textarea></div></section>
+        <label class="notes-label" for="draft-notes"><span class="field-label">${t('Notes for AI','Пожелания для ИИ')}</span></label><textarea id="draft-notes" data-focus="draft-notes" data-state-field="notes" placeholder="${t('Play style, lane partner or heroes to avoid…','Стиль игры, напарник по линии, нежелательные герои…')}" maxlength="4000">${esc(state.notes)}</textarea></div></section>
       </div>
     </div>
   </div>`;
@@ -213,18 +242,19 @@ function matchContext() {
   const state = snapshot.state;
   const note = state.matchType === 'bots' ? 'Against bots: picks follow the patch meta, without opponent history.'
     : state.matchType === 'ranked' ? 'Ranked drafts go to your draft log, with results from match history.'
-      : 'ChatGPT requests are saved in Advice history.';
+      : 'AI requests are saved in Advice history.';
   return `<div class="match-context"><div><span class="field-label">${esc(modeName(state.matchType, MATCH_TYPES.find(([key]) => key === state.matchType)?.[1]))}</span><span class="match-note">${esc(note)}</span></div></div>`;
 }
-function codexInfo() {
-  return snapshot.codex || { checked: false, available: null, signedIn: false, login: { status: 'idle' } };
+/** One assistant's sign-in state: snapshot.codex for ChatGPT, snapshot.claude for Claude. */
+function aiInfo(provider = aiProvider()) {
+  return snapshot[provider === 'claude' ? 'claude' : 'codex'] || { checked: false, available: null, signedIn: false, login: { status: 'idle' } };
 }
-/** Ask ChatGPT, stop a running ask, or go sign in first. */
+/** Ask the chosen assistant, stop a running ask, or go sign in first. */
 function askButton(small = false) {
-  const codex = codexInfo();
+  const account = aiInfo();
   if (snapshot.chat?.working) return button('Stop', 'chat-cancel', { small, icon: 'x' });
-  if (codex.checked && !codex.signedIn) return button('Sign in to ChatGPT', 'view', { primary: !small, small, icon: 'arrow', key: 'go-sign-in', extra: 'data-view="connections"' });
-  return button(snapshot.plan ? (snapshot.chat?.reply ? 'Ask again' : t('Ask for a game plan','Запросить план игры')) : 'Ask ChatGPT', 'open-chatgpt', { primary: !small, small, icon: 'arrow' });
+  if (account.checked && !account.signedIn) return button(`Sign in to ${aiName()}`, 'go-sign-in', { primary: !small, small, icon: 'arrow' });
+  return button(snapshot.plan ? (snapshot.chat?.reply ? 'Ask again' : t('Ask for a game plan','Запросить план игры')) : 'Ask AI', 'ask-ai', { primary: !small, small, icon: 'arrow' });
 }
 function draftLane(lane, label, ids) {
   const { side, myHero: mine } = snapshot.state;
@@ -256,21 +286,21 @@ function draftLane(lane, label, ids) {
     if (!item) return `<button type="button" class="hero-slot empty${i === own ? ' mine' : ''}" data-action="add-hero" data-lane="${lane}" aria-label="Add ${lane === 'allies' ? 'ally' : 'enemy'} hero in slot ${i + 1}">
       ${i === own ? `<span>${t('YOU','ВЫ')}</span>` : icon('plus')}</button>`;
     const { id, player } = item;
-    return `<div class="hero-slot${lane === 'allies' && id === mine ? ' mine' : ''}" title="${esc(heroName(id))}"${player != null ? ` data-player="${player}"` : ''}>
+    return `<div class="hero-slot${lane === 'allies' && id === mine ? ' mine' : ''}" data-hero-id="${Number(id)}" title="${esc(heroName(id))}"${player != null ? ` data-player="${player}"` : ''}>
       ${imageHtml(hero(id), 'hero-portrait')}<span class="hero-slot-name${/\S{11}/.test(heroName(id)) ? ' wide' : ''}">${esc(heroName(id))}</span>${meToggle(id)}${vsMe(id)}
       <button class="remove-hero" type="button" data-action="remove-hero" data-lane="${lane}" data-id="${Number(id)}" aria-label="Remove ${esc(heroName(id))}">${icon('x')}</button>
     </div>`;
   });
-  return `<div class="draft-lane"><div class="lane-heading"><span class="lane-label${lane === 'enemies' ? ' enemy' : ''}">${label}</span><span class="lane-count">${ids.length} / 5</span></div><div class="hero-slots">${portraits.join('')}</div></div>`;
+  const mySlot = Number.isInteger(own) ? `<span class="prepick-own">${t('Your slot','Ваш слот')} ${own + 1}<button type="button" data-action="my-slot" data-slot="" title="Forget your slot" aria-label="${t('Forget your slot','Сбросить свой слот')}">${icon('x')}</button></span>` : '';
+  return `<div class="draft-lane"><div class="lane-heading"><span class="lane-label${lane === 'enemies' ? ' enemy' : ''}">${label}</span>${mySlot}<span class="lane-count">${ids.length} / 5</span></div><div class="hero-slots">${portraits.join('')}</div></div>`;
 }
 /** Teammates' grey hover portraits from screen recognition. */
 function prePickStrip() {
   const rows = snapshot.prePicks || [];
   const slot = snapshot.mySlot;
-  if (!rows.length && !Number.isInteger(slot)) return '';
+  if (!rows.length) return '';
   const chips = rows.map(row => `<span class="prepick-chip">${imageHtml(hero(row.heroId), 'prepick-image')}<span>${esc(heroName(row.heroId))}${Number.isInteger(row.slot) ? ` · ${t('slot','слот')} ${row.slot + 1}` : ''}</span>${Number.isInteger(row.slot) && !Number.isInteger(slot) ? `<button type="button" data-action="my-slot" data-slot="${row.slot}" title="This hover is yours, not a teammate's">That’s me</button>` : ''}</span>`).join('');
-  const own = Number.isInteger(slot) ? `<span class="prepick-own">${t('Your slot:', 'Ваш слот ·')} ${slot + 1}<button type="button" data-action="my-slot" data-slot="" title="Forget your slot">${icon('x')}</button></span>` : '';
-  return `<div class="prepick-strip"><span class="bans-label">Teammates hovering</span>${chips || '<span class="muted small">None visible</span>'}${own}</div>`;
+  return `<div class="prepick-strip"><span class="bans-label">Teammates hovering</span>${chips}</div>`;
 }
 function opponentStrip() {
   if (snapshot.state.matchType === 'bots') return '';
@@ -338,10 +368,26 @@ function answerText(text) {
   return esc(text).replace(/^#{1,4}\s+(.+)$/gm, '<strong>$1</strong>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
 }
-function autoControls() {
-  return `<div class="advice-actions">
-    <div class="bar-auto"><button type="button" class="switch${snapshot.state.autoAsk ? ' on' : ''}" role="switch" aria-checked="${!!snapshot.state.autoAsk}" aria-label="${t('Ask ChatGPT on every pick','Спрашивать ChatGPT после пиков')}" data-action="toggle-auto-ask"></button>${t('Auto ask','Автозапрос')}</div>
-    ${button(t('Preview prompt','Запрос'), 'preview-prompt', { icon: 'eye', small: true })}${askButton(true)}
+function draftTools() {
+  const { state } = snapshot;
+  const bans = state.banned.map(id => `<span class="ban-chip"${snapshot.chatBans?.includes(id) ? ` title="${t('From chat','Из чата Dota')}"` : ''}>${heroLabel(id)}<button type="button" data-action="remove-hero" data-lane="banned" data-id="${Number(id)}" aria-label="Remove ${heroLabel(id)}">${icon('x')}</button></span>`).join('');
+  const disabled = !(state.allies.length || state.enemies.length || state.banned.length || snapshot.opponents?.some(Boolean));
+  const tool = (action, glyph, label, options = {}) => button('', action, {
+    small: true, subtle: true, icon: glyph, disabled: options.disabled,
+    extra: `title="${label}" aria-label="${label}" ${options.extra || ''}`
+  });
+  const ask = snapshot.plan || state.allies.length < 5;
+  return `<div class="chat-head draft-tools">
+    <div class="bans"><span class="bans-label">${t('Banned','Баны')}</span>${bans}
+      ${tool('add-hero', 'plus', t('Add ban','Добавить бан'), { extra: 'data-lane="banned"' })}
+      ${tool('ban-chat', 'file', t('From chat','Из чата Dota'))}
+      ${state.readBanChat && snapshot.integration.vision?.enabled && snapshot.banRead ? `<small class="ban-status">${snapshot.banRead === 'active' ? t('OCR on','OCR вкл.') : t('OCR unavailable · paste text','OCR недоступен · вставьте текст')}</small>` : ''}
+      ${tool('clear-draft', 'reset', t('Reset picks','Сбросить пики'), { disabled })}
+    </div>
+    ${ask ? `<div class="advice-actions">
+    <div class="bar-auto"><button type="button" class="switch${snapshot.state.autoAsk ? ' on' : ''}" role="switch" aria-checked="${!!snapshot.state.autoAsk}" aria-label="${t('Ask AI on every pick','Спрашивать ИИ после пиков')}" data-action="toggle-auto-ask"></button>${t('Auto ask','Автозапрос')}</div>
+    ${tool('preview-prompt', 'eye', t('Preview prompt','Показать запрос'))}${askButton(true)}
+    </div>` : ''}
   </div>`;
 }
 
@@ -353,21 +399,18 @@ function recommendationsPanel() {
   const poolOnly = !ai && snapshot.unrankedPool;
   const reply = chat?.reply;
   const late = live?.tooLate && !ai;
-  const status = chat?.limit ? t('ChatGPT usage limit','Лимит запросов ChatGPT') : chat?.refreshing ? t('Updating with ChatGPT…','ChatGPT обновляет совет…') : late ? t('Time is short','Мало времени') :
+  const name = aiName(chat?.provider);
+  const status = chat?.limit ? t(`${aiName()} usage limit`,`Лимит запросов ${aiName()}`) : chat?.refreshing ? t(`Updating with ${aiName()}…`,`${aiName()} обновляет совет…`) : late ? t('Time is short','Мало времени') :
     chat?.error || (chat?.cancelled ? t('Stopped','Остановлено') : chat?.stale ? t('Draft changed','Драфт изменился') :
-    reply && !leader?.advice ? t('No valid ChatGPT pick','Нет доступного пика от ChatGPT') : '');
+    reply && !leader?.advice ? t(`No valid ${name} pick`,`Нет доступного пика от ${name}`) : '');
   const label = held ? t('Your choice','Ваш выбор') : first !== leader ? t('Alternative','Альтернатива')
-    : ai ? t('ChatGPT’s pick','Выбор ChatGPT') : poolOnly ? t('Available heroes','Доступные герои') : t('Local shortlist','Локальный расчёт');
-  const total = state.allies.length + state.enemies.length;
-  const controls = `<div class="chat-head">${!rows.length ? `<span class="chat-label">${label}</span>` : ''}
-    <span class="source-count">${total}/10 · ${esc(languageRoles()[state.role])}</span>
-    ${status ? `<span class="chat-note${late ? ' deadline' : ''}" title="${esc(status)}">${chat?.refreshing ? '<span class="loading-indicator"></span>' : ''}${esc(status)}</span>` : ''}
-    ${autoControls()}</div>`;
+    : ai ? t(`${name}’s pick`,`Выбор ${name}`) : poolOnly ? t('Available heroes','Доступные герои') : t('Local shortlist','Локальный расчёт');
+  const controls = draftTools() + (status ? `<span class="chat-note${late ? ' deadline' : ''}" title="${esc(status)}">${chat?.refreshing ? '<span class="loading-indicator"></span>' : ''}${esc(status)}</span>` : '');
   const release = releaseMessage(snapshot, heroName);
   const notice = release ? `<div class="released" role="status">${esc(release)}
     ${snapshot.released.reason === 'ally' && state.allies.includes(snapshot.released.id) ? button(t('This is me','Это я'),'my-hero',{small:true,extra:`data-id="${snapshot.released.id}"`}) : ''}
     ${button(t('Dismiss','Скрыть'),'unpin',{small:true,subtle:true})}</div>` : '';
-  if (state.allies.length >= 5) return notice + teamCompletePanel();
+  if (state.allies.length >= 5) return controls + notice + teamCompletePanel();
   if (!rows.length) return `<section class="pick-summary">${controls}${notice}<div class="feature empty-recommendations">
     <h2>${state.heroPool.length ? t('No heroes available for this position','Нет доступных героев на этой позиции') : t('Choose your hero pool','Соберите пул героев')}</h2>
     <p>${state.heroPool.length ? t('Change your position or check the picks and bans.','Смените позицию или проверьте пики и баны.') : t('Import your Dota layout or select heroes by hand.','Импортируйте сетку Dota или добавьте героев вручную.')}</p>
@@ -385,33 +428,35 @@ function recommendationsPanel() {
     const desc = row === leader ? t('Top suggestion','Главный совет') : info.stamp || info.stat || info.record || t('Available','Доступен');
     return `<article class="backup">
       <button type="button" class="inspect" data-action="inspect" data-id="${row.heroId}" data-focus="inspect-${row.heroId}">
-        ${imageHtml(hero(row.heroId),'backup-image')}<span><b>${heroLabel(row.heroId)}</b><small>${esc(desc)}</small></span>${icon('arrow')}</button>
-      <button type="button" data-action="copy-hero" data-id="${row.heroId}" title="${t('Copy name','Скопировать имя')}" aria-label="Copy ${heroLabel(row.heroId)}">${icon('copy')}</button>
+        ${imageHtml(hero(row.heroId),'backup-image')}<span><b>${heroLabel(row.heroId)}</b><small title="${esc(desc)}">${esc(desc)}</small></span></button>
+      <button type="button" data-action="copy-hero" data-id="${row.heroId}" title="${t('Copy name','Скопировать имя')}" aria-label="${t('Copy','Скопировать')} ${heroLabel(row.heroId)}">${icon('copy')}</button>
     </article>`;
   }).join('');
   const full = reply?.text ? `<button type="button" class="chat-toggle" data-action="toggle-chat-text" aria-expanded="${chatTextOpen}">${chatTextOpen ? t('Hide answer','Скрыть ответ') : chat.stale ? t('Show previous answer','Прошлый ответ') : t('Full answer','Весь ответ')}</button>` : '';
   const sample = held ? [detail.stat, detail.record].filter(Boolean).join(' · ') : detail.summary;
   return `<section class="chat-answer pick-summary${chat?.stale ? ' stale' : ''}" aria-live="polite">
     ${controls}${notice}
-    <div class="feature chat-pick">
-      <div class="feature-art">${imageHtml(hero(id),'chat-pick-image')}${detail.stamp && (detail.reason || held) ? `<span class="stamp">${esc(detail.stamp)}</span>` : ''}</div>
-      <div class="feature-body">
-        <div class="chat-label kicker">${label}</div>
-        <h1 class="chat-pick-name${heroName(id).length > 13 ? ' long-name' : ''}">${heroLabel(id)}</h1>
-        ${sample || difference ? `<div class="feature-stats">${esc(sample)}${difference ? `<span>${esc(difference)}</span>` : ''}</div>` : ''}
-        <p class="hero-why">${esc(why)}</p>
-        ${warning ? `<p class="hero-risk">${!held ? `<b>${t('Risk','Риск')}</b> ` : ''}${esc(warning)}</p>` : ''}
-        <div class="feature-actions">
-          ${held ? button(t('Unpin','Открепить'), 'unpin') :
-            `<button type="button" class="pick-green" data-action="prepare" data-id="${id}" data-focus="prepare-${id}" title="${t('Pin and copy the name. Confirm your pick in Dota.','Закрепить и скопировать имя. Подтвердите пик в Dota.')}">${t('Pick','Пикнуть')} ${heroLabel(id)}</button>`}
-          <button type="button" class="copy-hero" data-action="copy-hero" data-id="${id}" aria-label="Copy ${heroLabel(id)}">${icon('copy')}${t('Copy name','Имя для поиска')}</button>
-          ${inspectId && !held ? button(t('Back to leader','К лидеру'),'inspect',{small:true}) : ''}
-          ${full}
+    <div class="pick-stage">
+      <div class="feature chat-pick">
+        <div class="feature-art">${imageHtml(hero(id),'chat-pick-image')}${detail.stamp && (detail.reason || held) ? `<span class="stamp">${esc(detail.stamp)}</span>` : ''}</div>
+        <div class="feature-body">
+          <div class="chat-label kicker">${label}</div>
+          <h1 class="chat-pick-name${heroName(id).length > 13 ? ' long-name' : ''}">${heroLabel(id)}</h1>
+          ${sample || difference ? `<div class="feature-stats">${esc(sample)}${difference ? `<span>${esc(difference)}</span>` : ''}</div>` : ''}
+          <p class="hero-why">${esc(why)}</p>
+          ${warning ? `<p class="hero-risk">${!held ? `<b>${t('Risk','Риск')}</b> ` : ''}${esc(warning)}</p>` : ''}
+          <div class="feature-actions">
+            ${held ? button(t('Unpin','Открепить'), 'unpin') :
+              `<button type="button" class="pick-green" data-action="prepare" data-id="${id}" data-focus="prepare-${id}" title="${t('Pin and copy the name. Confirm your pick in Dota.','Закрепить и скопировать имя. Подтвердите пик в Dota.')}">${t('Pick','Пикнуть')} ${heroLabel(id)}</button>`}
+            <button type="button" class="copy-hero" data-action="copy-hero" data-id="${id}" title="${t('Copy name','Скопировать имя')}" aria-label="${t('Copy','Скопировать')} ${heroLabel(id)}">${icon('copy')}</button>
+            ${inspectId && !held ? button(t('Back to leader','К лидеру'),'inspect',{small:true}) : ''}
+            ${full}
+          </div>
+          ${held ? '' : `<small class="pick-help">${t('Confirm your pick in Dota','Подтвердите выбор в Dota')}</small>`}
         </div>
-        ${held ? '' : `<small class="pick-help">${t('Copies the name · confirm in Dota','Копирует имя · подтверждение в Dota')}</small>`}
       </div>
+      ${other ? `<div class="chat-backups" role="group" aria-label="${t('Alternatives','Другие варианты')}">${other}</div>` : ''}
     </div>
-    ${other ? `<div class="chat-backups">${other}</div>` : ''}
     ${problem}
     ${chatTextOpen && reply?.text ? `<div class="chat-text">${answerText(reply.text)}</div>` : ''}
   </section>`;
@@ -420,7 +465,8 @@ function recommendationsPanel() {
 function chatPanel() {
   const chat = snapshot.chat;
   if (!chat) return '';
-  const status = snapshot.integration?.chatGPT || {};
+  const status = snapshot.integration?.ai || {};
+  const name = aiName(chat.provider);
   const reply = chat.reply;
   const time = value => value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
   const working = chat.working;
@@ -433,18 +479,19 @@ function chatPanel() {
   } else if (reply?.done) {
     body = '<p class="chat-note">The answer has no PLAN line. Read it below.</p>';
   } else {
-    body = `<p class="chat-note${chat.error ? ' error' : ''}">${working ? '<span class="loading-indicator" aria-hidden="true"></span>' : ''}<span>${esc(chat.error || status.message || 'Waiting for ChatGPT.')}</span></p>`;
+    body = `<p class="chat-note${chat.error ? ' error' : ''}">${working ? '<span class="loading-indicator" aria-hidden="true"></span>' : ''}<span>${esc(chat.error || status.message || t(`Waiting for ${name}.`, `Ждём ответ ${name}.`))}</span></p>`;
   }
   const update = reply && chat.refreshing ? 'Showing the last answer while the draft advice updates.'
     : reply && chat.error ? chat.error : reply && chat.stale ? 'This answer was based on an earlier draft state.' : '';
   const revision = update ? `<p class="chat-note chat-revision" role="status">${esc(update)}</p>` : '';
   const full = reply?.text ? `<button type="button" class="chat-toggle" data-action="toggle-chat-text" aria-expanded="${chatTextOpen}">${chatTextOpen ? 'Hide' : 'Show'} the full answer</button>${chatTextOpen ? `<div class="chat-text">${answerText(reply.text)}</div>` : ''}` : '';
-  return `<section class="chat-answer${chat.stale ? ' stale' : ''}" aria-live="polite"><div class="chat-head"><span class="chat-label">${icon('spark')}ChatGPT · game plan</span><span class="chat-state">${esc(label)}</span></div>${body}${revision}${full}</section>`;
+  return `<section class="chat-answer${chat.stale ? ' stale' : ''}" aria-live="polite"><div class="chat-head"><span class="chat-label">${icon('spark')}${esc(t(`${name} · game plan`, `${name} · план игры`))}</span><span class="chat-state">${esc(label)}</span></div>${body}${revision}${full}</section>`;
 }
-/** A tag on the shortlist card that ChatGPT named, while its answer is current. */
+/** A tag on the shortlist card that the assistant named, while its answer is current. */
 function chatTag(advice) {
-  if (advice === 'pick') return '<span class="chat-tag">ChatGPT’s pick</span>';
-  return advice === 'backup' ? '<span class="chat-tag backup">ChatGPT backup</span>' : '';
+  const name = aiName(snapshot.chat?.provider);
+  if (advice === 'pick') return `<span class="chat-tag">${esc(t(`${name}’s pick`, `Выбор ${name}`))}</span>`;
+  return advice === 'backup' ? `<span class="chat-tag backup">${esc(t(`${name} backup`, `Замена от ${name}`))}</span>` : '';
 }
 function logPanel() {
   const log = snapshot.log;
@@ -453,12 +500,12 @@ function logPanel() {
   const settled = log.settled && snapshot.state.uiLocale === 'ru' ? `Первый совет · ${record(log.first)}. Другой из топ-5 · ${record(log.topFive)}. Остальные · ${record(log.other)}.`
     : log.settled ? `Took the #1 suggestion: ${record(log.first)} · another top-5 hero: ${record(log.topFive)} · anything else: ${record(log.other)}.`
     : 'Results appear once your matches reach OpenDota.';
-  const chat = log.asked && log.settled && snapshot.state.uiLocale === 'ru' ? ` По совету ChatGPT · ${record(log.tookChat)}. Другой герой · ${record(log.ignoredChat)}.` : log.asked && log.settled ? ` When you asked ChatGPT: took its pick ${record(log.tookChat)} · took another hero ${record(log.ignoredChat)}.` : '';
+  const chat = log.asked && log.settled && snapshot.state.uiLocale === 'ru' ? ` По совету ИИ · ${record(log.tookChat)}. Другой герой · ${record(log.ignoredChat)}.` : log.asked && log.settled ? ` When you asked AI: took its pick ${record(log.tookChat)} · took another hero ${record(log.ignoredChat)}.` : '';
   const day = value => new Date(value).toLocaleDateString(fmtLocale(), { month: 'short', day: 'numeric' });
   const outcome = { win: ['won', 'Won'], loss: ['lost', 'Lost'], unknown: ['none', 'No result'] };
   const rows = (log.recent || []).map(row => {
     const [cls, label] = outcome[row.result] || ['waiting', 'Waiting'];
-    const said = row.chatPick ? (row.chatPick === row.myHero ? t('ChatGPT’s pick','По совету ChatGPT') : `${t('ChatGPT said','Выбор ChatGPT ·')} ${heroName(row.chatPick)}`) : '';
+    const said = row.chatPick ? (row.chatPick === row.myHero ? t('AI’s pick','По совету ИИ') : `${t('AI said','Выбор ИИ ·')} ${heroName(row.chatPick)}`) : '';
     const detail = [day(row.at), row.rank ? t(`#${row.rank} on the shortlist`, `№${row.rank} в списке`) : t('not on the shortlist','вне списка'), said].filter(Boolean).join(' · ');
     const analyze = row.matchId && ['win', 'loss'].includes(row.result)
       ? `<button class="log-review" type="button" data-action="advice-history" data-match="${esc(row.matchId)}" title="Review this match in Draft Desk">Analyze</button>` : '';
@@ -486,7 +533,7 @@ function planPanel(plan) {
   const laneWith = plan.partner ? (t('Partner','Напарник') + ' · ' + heroName(plan.partner.heroId)) : '';
   const opposition = (plan.opponents || []).map(r => heroName(r.heroId) + (r.sure ? '' : '?')).join(', ');
   return `<section class="plan-panel">
-    <div class="chat-head"><h2>${t('Your pick','Ваш герой')}</h2>${autoControls()}</div>
+    ${draftTools()}
     <div class="feature">
       <div class="feature-art">${imageHtml(h,'chat-pick-image')}<span class="stamp">${esc(plan.lane || position)}</span></div>
       <div class="feature-body">
@@ -542,13 +589,13 @@ function evidencePanel() {
       <span class="reco-copy"><span class="reco-name">${heroLabel(rec.heroId)}</span>${chatTag(rec.advice)}<span class="reco-role" title="${esc(statLine)}">${esc(statsLine)}</span>${rec.hoveredBy && !open ? '<span class="hover-warning">Teammate hovering</span>' : ''}</span>
       ${tag ? `<span class="fit-tag" title="Local score in percentage points">${esc(tag)}</span>` : ''}${icon('arrow','disclosure')}</button>
       ${open ? `<div class="reco-detail">${evidence.hero && !(compactDraft.matches && record) ? '' : `<p class="reco-evidence">${esc(statLine)}</p>`}${signalsView(evidence.signals)}${notes ? `<ul class="reco-reasons">${notes}</ul>` : ''}${counterNotes}${countersLine(evidence)}${personal ? `<p class="reco-stats">${esc(personal)}</p>` : ''}</div>` : ''}</article>`;
-  }).join('')}</div>${missing.length ? `<div class="reco-insights">${missing.map(insightCard).join('')}</div>` : ''}<div class="recommendation-footer">${icon('info')}<span>${ai ? t('ChatGPT’s choices come first. ', 'Сначала показаны герои, которых выбрал ChatGPT. ') : ''}${esc(rankingNote)}</span></div></aside>`;
+  }).join('')}</div>${missing.length ? `<div class="reco-insights">${missing.map(insightCard).join('')}</div>` : ''}<div class="recommendation-footer">${icon('info')}<span>${ai ? t(`${aiName(snapshot.chat?.provider)}’s choices come first. `, `Сначала показаны герои, которых выбрал ${aiName(snapshot.chat?.provider)}. `) : ''}${esc(rankingNote)}</span></div></aside>`;
 }
 function signalsView(data) {
   if (!data) return '';
   const tag = (label, value) => value ? `<div><span>${esc(label)}</span><strong>${value.rate}%</strong><span>${numberLabel(value.games)} games</span></div>` : '';
   return `<div class="meta-signals">
-    ${tag('Pos ' + data.position?.role + ' · STRATZ, all ranks', data.position)}
+    ${tag('Pos ' + data.position?.role + ' · STRATZ, ' + (data.position?.source || 'all ranks'), data.position)}
     ${tag('Pos ' + data.high?.role + ' · Immortal, ' + data.high?.days + 'd', data.high)}
     ${tag('3d · all positions', data.three)}${tag('7d · all positions', data.seven)}
     ${data.pickChange != null ? `<small>${t('Pick rate','Частота пика')} ${data.three.picked}% · ${signedValue(data.pickChange)} ${t('pp vs previous 3 days','п. п. к предыдущим 3 дням')}</small>` : ''}
@@ -558,7 +605,7 @@ function metaPicks(stats) {
   const rows = snapshot.metaRecommendations || [];
   const override = (snapshot.state.patch || '').trim().toLowerCase();
   const status = stats.loadingMeta ? 'Collecting ranked matches for this patch…' : stats.metaError
-    ? 'Patch statistics couldn’t refresh. See Connections.' : 'Waiting for patch statistics.';
+    ? 'Patch statistics couldn’t refresh. See Settings.' : 'Waiting for patch statistics.';
   const available = override && override !== stats.meta?.patch
     ? 'The patch override differs from the stored matches.' : 'No available heroes meet the 20-game minimum.';
   return `<section class="meta-picks"><div class="meta-picks-heading"><h3>Strongest this patch in your pool</h3>${stats.patch ? `<span>${esc(stats.patch.name)}</span>` : ''}</div>
@@ -593,13 +640,18 @@ function visionDraftStrip() {
     : vision.message || (vision.enabled ? 'Keep the Dota picking screen visible.' : 'Turn on to read the visible pick strip.');
   const live = snapshot.live || {};
   const total = snapshot.state.allies.length + snapshot.state.enemies.length;
-  const count = [`${total}/10 ${t('on board','на доске')}`, vision.enabled && slots.length ? t(`${read} of 10 picks read from screen`, `с экрана ${read}/10`) : ''].filter(Boolean).join(' · ');
+  const tracking = vision.enabled && !needsSide && vision.status === 'tracking' && slots.length > 0;
+  const status = needsSide ? 'Choose your side' : tracking ? t(`Read ${read}/10`, `Распознано ${read}/10`) : visionStatusLabel(vision);
+  let detail = localText(message);
+  if (!vision.enabled) detail = t('Turn on to follow visible picks.', 'Включите для автоматического обновления пиков.');
+  else if (tracking) detail = total !== read ? t(`${total}/10 on board`, `На доске ${total}/10`) : '';
+  else if (slots.length) detail = t(`${read} of 10 picks read from screen`, `Распознано ${read}/10`) + ' · ' + detail;
   const context = [live.detectedMode && 'Ranked', live.detectedRole && `Pos ${live.detectedRole}`].filter(Boolean);
   const conflict = (live.detectedMode && live.detectedMode !== snapshot.state.matchType) || (live.detectedRole && live.detectedRole !== snapshot.state.role);
   const info = context.length ? `<span class="vision-state${conflict ? ' conflict' : ' active'}">${conflict ? 'Check settings · ' : ''}Dota · ${esc(context.join(' · '))}</span>` : '';
   const sides = needsSide ? `${button('Radiant', 'set-side', { small: true, key: 'side-radiant', extra: 'data-side="radiant"' })}${button('Dire', 'set-side', { small: true, key: 'side-dire', extra: 'data-side="dire"' })}` : '';
   const feed = vision.enabled && feedOff ? button('Enable game feed', 'install-gsi', { small: true, icon: 'signal' }) : '';
-  return `<section class="vision-draft-strip${vision.status === 'error' ? ' has-error' : ''}${needsSide ? ' needs-side' : ''}" aria-label="Automatic draft recognition"><div class="vision-strip-icon">${icon('eye')}</div><div class="vision-strip-copy"><div><strong>Screen recognition</strong><span class="vision-state ${vision.status === 'tracking' ? 'active' : ''}">${esc(needsSide ? 'Choose your side' : visionStatusLabel(vision))}</span>${info}</div><p title="${esc(localText(message))}">${esc(count)} · ${esc(vision.enabled ? localText(message) : t('Screen reading is off. Turn it on to follow visible picks.', 'Включите распознавание для автоматического обновления пиков.'))}</p></div><div class="vision-strip-actions">${sides}${feed}${button('Calibrate', 'vision-calibrate', { small: true, icon: 'camera' })}<button type="button" class="switch${vision.enabled ? ' on' : ''}" role="switch" aria-checked="${!!vision.enabled}" aria-label="Automatic draft recognition" data-action="vision-toggle" ${busy.has('vision-toggle') ? 'disabled' : ''}></button></div></section>`;
+  return `<section class="vision-draft-strip${vision.status === 'error' ? ' has-error' : ''}${needsSide ? ' needs-side' : ''}" aria-label="Automatic draft recognition"><div class="vision-strip-icon">${icon('eye')}</div><div class="vision-strip-copy" title="${esc(localText(message))}"><div><strong>Screen recognition</strong><span class="vision-state ${vision.status === 'tracking' ? 'active' : ''}">${esc(status)}</span>${info}</div>${detail ? `<p>${esc(detail)}</p>` : ''}</div><div class="vision-strip-actions">${sides}${feed}${button('Calibrate', 'vision-calibrate', { small: true, icon: 'camera' })}<button type="button" class="switch${vision.enabled ? ' on' : ''}" role="switch" aria-checked="${!!vision.enabled}" aria-label="Automatic draft recognition" data-action="vision-toggle" ${busy.has('vision-toggle') ? 'disabled' : ''}></button></div></section>`;
 }
 function visionSlotsHtml() {
   const vision = visionInfo();
@@ -662,36 +714,88 @@ function poolView() {
       return `<article class="pool-card${selected ? ' selected' : ''}"><button type="button" class="pool-image-button" data-action="toggle-pool" data-id="${h.id}" aria-label="${selected ? 'Remove' : 'Add'} ${esc(h.localized_name)} ${selected ? 'from' : 'to'} your pool" aria-pressed="${selected}">${imageHtml(h, 'pool-image')}<span class="pool-check">${icon('check')}</span></button><div class="pool-card-bottom"><div class="pool-hero-name">${esc(h.localized_name)}</div>${auto?.games ? `<div class="pool-record">${auto.games} ${t("games","игр")} · ${Math.round(auto.wins / auto.games * 100)}% ${t("wins","побед")}</div>` : ""}${toggles}<label class="comfort-line"><span>COMFORT</span><select data-comfort="${h.id}" aria-label="${esc(h.localized_name)} comfort" title="${esc(autoTitle)}" ${!selected ? 'disabled' : ''}><option value="" ${!comfort ? 'selected' : ''}>${esc(autoLabel)}</option><option value="1" ${comfort === 1 ? 'selected' : ''}>Learning</option><option value="2" ${comfort === 2 ? 'selected' : ''}>Comfortable</option><option value="3" ${comfort === 3 ? 'selected' : ''}>Signature</option></select></label></div></article>`;
     }).join('') : '<div class="empty-state pool-empty"><h3>No heroes here yet</h3>Try another search or add heroes from the full roster.</div>'}</div></section></div>`;
 }
-/** Your ChatGPT account for Draft Desk: sign in, switch, sign out; how each ask runs. */
-function codexCard(integration) {
-  const codex = codexInfo();
+/** Who does the deep analysis, and how each ask runs. */
+function assistantCard(integration) {
   const state = snapshot.state;
-  const login = codex.login || { status: 'idle' };
-  const plan = codex.plan ? ` · ${codex.plan[0].toUpperCase()}${codex.plan.slice(1)}` : '';
-  const waiting = login.status === 'waiting';
-  const stateLine = !codex.checked ? 'Checking the Codex CLI…' : !codex.available ? 'Codex CLI not found'
-    : waiting ? 'Waiting for you to sign in…' : codex.signedIn ? `Signed in${codex.email ? ` as ${codex.email}` : ''}${plan}` : 'Not signed in';
-  const live = codex.signedIn && !waiting;
-  const actions = codex.checked && !codex.available ? button('Check again', 'codex-refresh', { small: true, icon: 'refresh' })
-    : waiting ? `${button('Open the sign-in page', 'codex-open-sign-in', { small: true, icon: 'arrow', disabled: !login.url })}${button('Cancel', 'codex-cancel-sign-in', { small: true })}`
-      : codex.signedIn ? `${button('Switch account', 'codex-switch', { small: true, icon: 'refresh' })}${button('Sign out', 'codex-sign-out', { small: true })}`
-        : button('Sign in with ChatGPT', 'codex-sign-in', { small: true, primary: true, icon: 'arrow', disabled: !codex.available });
-  const message = login.status === 'error' || waiting ? login.message : codex.error;
-  const cli = codex.available ? `${codex.version ? `v${codex.version}` : 'Found'}${codex.source ? ` · ${codex.source}` : ''}` : codex.checked ? 'Not found' : 'Checking…';
-
-  return `<section class="panel connection-card codex-card"><div class="panel-header"><div class="panel-title">${icon('spark')}<h2>ChatGPT account</h2></div><kbd class="keycap">Ctrl + Shift + D</kbd></div><div class="connection-body">
-    <div class="connection-state${live ? '' : ' warning'}"><span class="status-dot${live ? ' live' : ''}"></span>${esc(stateLine)}</div>
-    <p>Draft Desk asks ChatGPT in the background through the Codex CLI, with your ChatGPT account. No window opens: the answer appears on the draft board and in the mini window.</p>
-    ${message ? `<p class="connection-note${login.status === 'error' || (!waiting && codex.error) ? ' error' : ''}">${esc(message)}</p>` : ''}
-    <div class="connection-actions">${actions}</div>
-    <dl class="detail-list"><dt>Codex CLI</dt><dd>${esc(cli)}</dd></dl>
-    <div class="codex-settings"><div><span class="field-label">Model</span><button type="button" class="button model-trigger" data-action="choose-model" data-focus="codex-model" aria-haspopup="dialog" aria-label="Choose Codex model"><span>${esc(state.codexModel || 'Codex default')}</span>${icon('arrow')}</button></div>
-      ${reasoningFields.map(([key, id, label]) => `<label><span class="field-label">${label}</span><select id="${id}" data-focus="${id}" aria-label="${label} reasoning">${['low', 'medium', 'high'].map(value => `<option value="${value}" ${state[key] === value ? 'selected' : ''}>${value[0].toUpperCase() + value.slice(1)}</option>`).join('')}</select></label>`).join('')}
-    </div>
-    ${toggle('Ask on every pick', 'Local picks appear immediately. ChatGPT updates the order when its answer matches the draft.', state.autoAsk, 'toggle-auto-ask')}
+  const provider = aiProvider();
+  const choices = PROVIDERS.map(key => {
+    const account = aiInfo(key);
+    const status = !account.checked ? t('Checking…', 'Проверка…') : account.available === false ? t('Not installed', 'Не установлен')
+      : account.login?.status === 'waiting' ? t('Signing in…', 'Вход…') : account.signedIn ? t('Signed in', 'Вход выполнен') : t('Not signed in', 'Вход не выполнен');
+    return `<button type="button" class="role-button provider-button${provider === key ? ' active' : ''}" data-action="set-provider" data-provider="${key}" aria-pressed="${provider === key}"><strong>${AI_NAMES[key]}</strong><small>${esc(status)}</small></button>`;
+  }).join('');
+  return `<section class="panel connection-card ai-card assistant-card"><div class="panel-header"><div class="panel-title">${icon('spark')}<h2>AI assistant</h2></div><kbd class="keycap">Ctrl + Shift + D</kbd></div><div class="connection-body">
+    <span class="field-label">Deep analysis with</span>
+    <div class="role-options provider-options" role="group" aria-label="Deep analysis with">${choices}</div>
+    <p>Hero picks, game plans and match reviews go to the assistant you choose, through its official command-line tool and your own account. No window opens: the answer appears on the draft board and in the mini window.</p>
+    ${toggle('Ask on every pick', 'Local picks appear immediately. The AI updates the order when its answer matches the draft.', state.autoAsk, 'toggle-auto-ask')}
     ${toggle('Include a Dota screenshot', 'Attach the visible Dota window to each ask.', state.includeScreenshot, 'toggle-screenshot')}
     <div class="connection-actions">${button('Preview prompt', 'preview-prompt', { icon: 'eye', small: true })}${button('Test capture', 'capture-dota', { icon: 'camera', small: true })}</div>
-    <p class="connection-note">Draft Desk keeps its own Codex sign-in, separate from the Codex app: signing out here leaves the Codex app signed in. The sign-in page opens in your browser, where Google and other sign-in options work. Each ask counts toward your ChatGPT plan’s Codex usage. ${integration.hotkeyRegistered ? 'Ctrl+Shift+D asks from anywhere.' : 'The global shortcut is unavailable; use Ask ChatGPT.'}</p>
+    <p class="connection-note">${integration.hotkeyRegistered ? 'Ctrl+Shift+D asks from anywhere.' : 'The global shortcut is unavailable; use Ask AI.'}</p>
+  </div></section>`;
+}
+/** One assistant's account for Draft Desk: sign in, switch, sign out; its model and reasoning. */
+function accountCard(provider) {
+  const account = aiInfo(provider);
+  const state = snapshot.state;
+  const text = AI_TEXT[provider];
+  const claudeCard = provider === 'claude';
+  const login = account.login || { status: 'idle' };
+  const plan = account.plan ? ` · ${account.plan[0].toUpperCase()}${account.plan.slice(1)}` : '';
+  const how = claudeCard && account.method === 'console' ? ' · Anthropic Console' : '';
+  const waiting = login.status === 'waiting';
+  if (claudeCard && !waiting) signInCode = '';
+  const stateLine = !account.checked ? text.checking : !account.available ? text.missing
+    : waiting ? 'Waiting for you to sign in…' : account.signedIn ? `Signed in${account.email ? ` as ${account.email}` : ''}${plan}${how}` : 'Not signed in';
+  const live = account.signedIn && !waiting;
+  const act = (label, action, options = {}) => button(label, action, { small: true, key: `${action}-${provider}`, ...options, extra: `data-provider="${provider}" ${options.extra || ''}` });
+  const actions = account.checked && !account.available ? act('Check again', 'ai-refresh', { icon: 'refresh' })
+    : waiting ? `${act('Open the sign-in page', 'ai-open-sign-in', { icon: 'arrow', disabled: !login.url })}${act('Cancel', 'ai-cancel-sign-in')}`
+      : account.signedIn ? `${act('Switch account', 'ai-switch', { icon: 'refresh' })}${act('Sign out', 'ai-sign-out')}`
+        : `${act(text.signIn, 'ai-sign-in', { primary: true, icon: 'arrow', disabled: !account.available })}${claudeCard
+          ? act('Anthropic Console account', 'ai-sign-in', { key: 'ai-sign-in-console', disabled: !account.available, extra: 'data-console="true"' }) : ''}`;
+  // Claude's sign-in page shows a code when it cannot hand the sign-in back by itself.
+  const code = claudeCard && waiting ? `<div class="sign-in-code"><label><span class="field-label">Code from the sign-in page</span><input type="text" id="claude-sign-in-code" data-focus="claude-sign-in-code" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="Paste the code if the page shows one" value="${esc(signInCode)}"/></label>${act('Submit code', 'ai-submit-code')}</div>` : '';
+  const message = login.status === 'error' || waiting ? login.message : account.error;
+  const cli = account.available ? `${account.version ? `v${account.version}` : 'Found'}${account.source ? ` · ${account.source}` : ''}` : account.checked ? 'Not found' : 'Checking…';
+  const levels = EFFORT_LEVELS[provider];
+  const inUse = provider === aiProvider();
+  return `<section class="panel connection-card ai-card ${claudeCard ? 'claude-card' : 'codex-card'}${inUse ? ' in-use' : ''}"><div class="panel-header"><div class="panel-title">${icon('spark')}<h2>${text.account}</h2></div>${inUse ? '<span class="count-badge">IN USE</span>' : ''}</div><div class="connection-body">
+    <div class="connection-state${live ? '' : ' warning'}"><span class="status-dot${live ? ' live' : ''}"></span>${esc(stateLine)}</div>
+    <p>${text.about}</p>
+    ${message ? `<p class="connection-note${login.status === 'error' || (!waiting && account.error) ? ' error' : ''}">${esc(message)}</p>` : ''}
+    <div class="connection-actions">${actions}</div>
+    ${code}
+    <dl class="detail-list"><dt>${text.cli}</dt><dd>${esc(cli)}</dd></dl>
+    <div class="ai-settings"><div><span class="field-label">Model</span><button type="button" class="button model-trigger" data-action="choose-model" data-provider="${provider}" data-focus="${provider}-model" aria-haspopup="dialog" aria-label="Choose ${AI_NAMES[provider]} model"><span>${esc(state[MODEL_FIELD[provider]] || defaultModelName(provider))}</span>${icon('arrow')}</button></div>
+      ${reasoningFields[provider].map(([key, id, label]) => `<label><span class="field-label">${label}</span><select id="${id}" data-focus="${id}" aria-label="${label} reasoning">${levels.map(value => `<option value="${value}" ${state[key] === value ? 'selected' : ''}>${effortName(value)}</option>`).join('')}</select></label>`).join('')}
+    </div>
+    <p class="connection-note">${text.note}</p>
+  </div></section>`;
+}
+/** STRATZ: position rates and usual purchases for one rank bracket, read with the player's own token. */
+function stratzCard() {
+  const info = snapshot.stratz || {};
+  const checking = info.checking || busy.has('stratz-connect');
+  const stateLine = checking ? 'Checking STRATZ…' : !info.connected ? 'Not connected'
+    : info.active ? `Connected · ${info.label}` : 'Connected · choose a rank bracket';
+  const live = info.connected && info.active && !info.error;
+  const automatic = info.own ? `My rank · ${info.own}` : 'My rank (not on my profile)';
+  const options = [['auto', automatic], ...Object.entries(info.brackets || {})]
+    .map(([key, label]) => `<option value="${key}" ${info.bracket === key ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  const feed = info.feed ? `${info.feed.count} heroes · ${info.feed.patch} · ${adviceTime(info.feed.at)}` : info.active ? 'Not loaded yet' : '—';
+  const body = info.connected ? `
+    <label class="stratz-bracket"><span class="field-label">Rank bracket</span><select id="stratz-bracket" data-focus="stratz-bracket" aria-label="STRATZ rank bracket">${options}</select></label>
+    <dl class="detail-list"><dt>Positions</dt><dd>${esc(feed)}</dd></dl>
+    <div class="connection-actions">${button('Refresh', 'stratz-refresh', { icon: 'refresh', small: true, disabled: checking || !info.active })}${button('Disconnect', 'stratz-disconnect', { small: true })}</div>`
+    : `<div class="sign-in-code stratz-token"><label><span class="field-label">API token</span><input type="password" id="stratz-token" data-focus="stratz-token" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="Paste the token from stratz.com/api" value="${esc(stratzToken)}"/></label>${button('Connect', 'stratz-connect', { primary: true, small: true, disabled: checking })}</div>
+    <div class="connection-actions">${button('Get a free token', 'stratz-token-page', { icon: 'arrow', small: true })}</div>`;
+  return `<section class="panel connection-card stats-card stratz-card"><div class="panel-header"><div class="panel-title">${icon('signal')}<h2>STRATZ · meta for your rank</h2></div>${info.connected ? '<span class="count-badge">CONNECTED</span>' : ''}</div><div class="connection-body">
+    <div class="connection-state${live ? '' : ' warning'}"><span class="status-dot${live ? ' live' : ''}"></span>${esc(stateLine)}</div>
+    <p>Hero win rates on each position and the usual purchases in your rank bracket. With STRATZ connected, the draft board, AI briefs and the Timings page use them instead of numbers for all ranks.</p>
+    ${info.error ? `<p class="connection-note error">${esc(info.error)}</p>` : ''}
+    ${body}
+    <p class="connection-note">The token stays on this PC, encrypted for your Windows account, and goes only to STRATZ. Draft Desk asks STRATZ every few hours and when you open a hero on the Timings page.</p>
   </div></section>`;
 }
 function connectionsView() {
@@ -716,27 +820,27 @@ function connectionsView() {
     : stats.accountId ? 'Not on your public profile · stats use all ranks' : 'Unknown';
   const catalog = snapshot.catalog;
   const catalogLabel = catalog ? `${catalog.count} heroes · ${catalog.source === 'opendota' ? `OpenDota, checked ${dateLabel(catalog.checkedAt)}` : catalog.source === 'cache' ? `OpenDota list from ${dateLabel(catalog.checkedAt)}` : 'bundled list'}${catalog.added?.length ? ` · new: ${catalog.added.map(item => item.name).join(', ')}` : ''}` : `${snapshot.heroes.length} heroes`;
-  return `<div class="page-heading"><div><div class="eyebrow">DRAFT DESK</div><h1>${t("Connections", "Настройки")}</h1><p>${t("Game capture, personal statistics and ChatGPT.", "Распознавание, статистика и подключение ChatGPT.")}</p></div><span class="local-badge"><span class="status-dot live"></span>SETTINGS SAVED ON THIS PC</span></div>
+  return `<div class="page-heading"><div><h1>${t("Settings", "Настройки")}</h1><p>${t("Game capture, personal statistics and AI assistants.", "Распознавание, статистика и ИИ-ассистенты.")}</p></div><span class="local-badge"><span class="status-dot live"></span>SETTINGS SAVED ON THIS PC</span></div>
     ${(integration.errors || []).length ? `<div class="error-list">${integration.errors.map(error => esc(typeof error === 'string' ? error : error.message)).join('<br/>')}</div>` : ''}
     <div class="connection-tabs" role="group" aria-label="${t('Settings sections','Разделы настроек')}">${[
-      ['all',t('Overview','Обзор')],['game',t('Dota & capture','Dota и захват')],['stats',t('Patch & profile','Мета и профиль')],['ai','ChatGPT']
+      ['all',t('Overview','Обзор')],['game',t('Dota & capture','Dota и захват')],['stats',t('Patch & profile','Мета и профиль')],['ai',t('AI','ИИ')]
     ].map(([key,label]) => `<button type="button" data-action="connection-tab" data-group="${key}" aria-pressed="${key === connectionGroup}">${label}</button>`).join('')}</div>
     <div class="connections-grid" data-group="${connectionGroup}">${visionConnectionCard()}<section class="panel connection-card"><div class="panel-header"><div class="panel-title">${icon('folder')}<h2>Steam & hero layouts</h2></div><span class="count-badge">${layouts.length} FOUND</span></div><div class="connection-body"><div class="connection-state${!installation ? ' warning' : ''}"><span class="status-dot${installation ? ' live' : ''}"></span>${installation ? 'Dota installation found' : 'Locate your Dota layout'}</div><p>Import the hero selection you use in Dota, then choose what each category means: a position, your pool, your ban list, or ignore.</p><dl class="detail-list"><dt>Dota 2</dt><dd>${esc(installation?.installPath || 'Not detected')}</dd><dt>Steam</dt><dd>${esc(installation?.steamPath || 'Not detected')}</dd><dt>Current layout</dt><dd>${esc(layout?.name || 'None imported')}</dd></dl><div class="connection-actions">${button('Rescan', 'rescan-layouts', { icon: 'refresh', small: true })}${button('Choose a file', 'choose-file', { icon: 'file', small: true })}${button('Import layout', 'choose-import', { small: true, disabled: !layouts.length })}</div><p class="connection-note">BANS categories become your ban list for the ban helper. Importing a layout replaces your current pool; positions you set on single heroes are kept.</p></div></section>
     <section class="panel connection-card"><div class="panel-header"><div class="panel-title">${icon('signal')}<h2>Dota game feed</h2></div><span class="panel-subtitle">LOCALHOST</span></div><div class="connection-body"><div class="connection-state${gsi.error ? ' warning' : ''}"><span class="status-dot${gsi.lastReceivedAt ? ' live' : ''}"></span>${esc(gsiLabel())}</div><p>Game State Integration sends the draft information Dota makes available to this app on your PC.</p><dl class="detail-list"><dt>Configuration</dt><dd>${gsi.configured ? 'Installed' : 'Not installed'}</dd><dt>Listener</dt><dd>${gsi.listening ? `Ready on port ${esc(gsi.port || '3000')}` : 'Offline'}</dd><dt>Launch option</dt><dd>${gsi.lastReceivedAt || gsi.launchOptionSet ? 'Set' : gsi.launchOptionSet === false ? 'Missing in Steam' : 'Not checked'}</dd><dt>Last update</dt><dd>${gsi.lastReceivedAt ? esc(new Date(gsi.lastReceivedAt).toLocaleTimeString()) : 'Waiting for a game update'}</dd></dl>${gsi.configured && gsi.launchOptionSet === false && !gsi.lastReceivedAt ? '<p class="connection-note error">Steam starts Dota without <code>-gamestateintegration</code>, so Dota sends nothing: no side, phase or picks. Add it below, then restart Dota.</p>' : ''}${gsi.error ? `<p class="connection-note">${esc(gsi.error)}</p>` : ''}<div class="connection-actions">${button(gsi.configured ? 'Reinstall game feed' : 'Enable game feed', 'install-gsi', { icon: 'signal', small: true })}</div><p class="connection-note">In Steam, open Dota 2 → Properties → General → Launch Options. Add <code>-gamestateintegration</code>, then restart Dota. Available pick data depends on the game phase; you can always enter picks manually.</p></div></section>
-    ${codexCard(integration)}
+    ${assistantCard(integration)}${accountCard('chatgpt')}${accountCard('claude')}
     <section class="panel connection-card stats-card"><div class="panel-header"><div class="panel-title">${icon('monitor')}<h2>Patch meta &amp; match history</h2></div></div><div class="connection-body"><div class="connection-state${statsError ? ' warning' : ''}"><span class="status-dot${stats.meta || stats.history?.matches ? ' live' : ''}"></span>${statsLoading ? 'Refreshing ranked data…' : statsError ? 'Refresh incomplete' : 'Checks automatically on startup'}</div><dl class="detail-list">
       <dt>Valve patch</dt><dd>${esc(stats.patch?.name ? `${stats.patch.name} · since ${day(stats.patch.since)}` : 'Current patch unavailable')}</dd>
       <dt>Patch matches</dt><dd>${esc(storeLabel)}</dd>
       <dt>Newest match</dt><dd>${stats.meta?.newest ? esc(adviceTime(stats.meta.newest * 1000)) + (Date.now() / 1000 - stats.meta.newest > 86400 ? ' · over 24h old' : '') : 'Waiting for games'}</dd>
       <dt>Last 3 / 7 days</dt><dd>${stats.meta?.windows ? numberLabel(stats.meta.windows.three) + ' / ' + numberLabel(stats.meta.windows.seven) + ' ranked games' : '—'}</dd>
-      <dt>STRATZ · all ranks</dt><dd>${stats.position ? esc(stats.position.count + ' heroes by role · ' + adviceTime(stats.position.at) + (stats.position.failed ? ' · cached' : '')) : 'No role sample · using rank rates'}</dd>
+      <dt>STRATZ · ${esc(stats.position?.label || 'all ranks')}</dt><dd>${stats.position ? esc(stats.position.count + ' heroes by role · ' + adviceTime(stats.position.at) + (stats.position.failed ? ' · cached' : '')) : 'No role sample · using rank rates'}</dd>
       <dt>DotaTrack · Immortal</dt><dd>${stats.high ? esc(stats.high.count + ' heroes · ' + stats.high.days + ' days · fetched ' + adviceTime(stats.high.at) + (stats.high.failed ? ' · cached' : '')) : 'No high-rank sample'}</dd>
       <dt>Your rank</dt><dd>${esc(rankLabel)}</dd>
       <dt>Your games</dt><dd>${esc(historyLabel)}</dd>
       <dt>Hero list</dt><dd>${esc(catalogLabel)}</dd>
       <dt>Match data</dt><dd>OpenDota public matches</dd>
-      </dl>${statsError ? `<p class="connection-note">${esc(statsError)}</p>` : ''}<div class="connection-actions">${button('Refresh ranked data', 'refresh-stats', { icon: 'refresh', small: true, disabled: statsLoading })}${stats.accountId ? button('Open Dotabuff', 'open-dotabuff', { icon: 'arrow', small: true }) : ''}</div><p class="connection-note">The sample rotates at 200,000 games. It refreshes on startup and every 3 hours. Rank win rates cover all positions. Role and Immortal samples are shown separately.</p></div></section></div>
-    <div class="info-strip">${icon('info')}<span><strong>Your pool stays on this PC.</strong> Asking ChatGPT shares the metadata shown in the prompt preview with ChatGPT. Screenshot capture is optional and requires Dota to be visible.</span></div>`;
+      </dl>${statsError ? `<p class="connection-note">${esc(statsError)}</p>` : ''}<div class="connection-actions">${button('Refresh ranked data', 'refresh-stats', { icon: 'refresh', small: true, disabled: statsLoading })}${stats.accountId ? button('Open Dotabuff', 'open-dotabuff', { icon: 'arrow', small: true }) : ''}</div><p class="connection-note">The sample rotates at 200,000 games. It refreshes on startup and every 3 hours. Rank win rates cover all positions. Role and Immortal samples are shown separately.</p></div></section>${stratzCard()}</div>
+    <div class="info-strip">${icon('info')}<span><strong>Your pool stays on this PC.</strong> Asking AI shares the metadata shown in the prompt preview with the assistant you chose. Screenshot capture is optional and requires Dota to be visible.</span></div>`;
 }
 
 function toast(message, error = false) {
@@ -824,18 +928,23 @@ function modalHeader(title, description) {
   return `<div class="modal-header"><div><h2 id="modal-title">${esc(title)}</h2><p>${esc(description)}</p></div><button type="button" class="icon-button" data-action="close-modal" aria-label="Close dialog">${icon('x')}</button></div>`;
 }
 function modelsModal() {
-  const { models = [], loading, error, search = '' } = modal;
-  const selected = snapshot.state.codexModel;
+  const { models = [], loading, error, search = '', provider = 'chatgpt' } = modal;
+  const name = aiName(provider);
+  const selected = snapshot.state[MODEL_FIELD[provider]];
   const defaultModel = models.find(row => row.isDefault);
-  const rows = [{ id: '', name: 'Codex default', detail: defaultModel?.name || 'Use the model selected by Codex' },
-    ...models.map(row => ({ ...row, detail: row.id })),
+  // Claude lists its default as a model of its own; it becomes the first row.
+  const levels = row => row.efforts?.length ? ` · ${row.efforts.map(effortName).join(', ')}` : provider === 'claude' && row.efforts ? ` · ${t('no reasoning levels', 'без уровней рассуждения')}` : '';
+  const detail = row => provider === 'claude' ? `${row.description || row.model || row.id}${levels(row)}` : `${row.id}${levels(row)}`;
+  const rows = [{ id: '', name: defaultModelName(provider), detail: defaultModel ? (provider === 'claude' ? detail(defaultModel) : defaultModel.name)
+      : provider === 'claude' ? 'Use the model Claude Code picks for your plan' : 'Use the model selected by Codex' },
+    ...models.filter(row => row.id).map(row => ({ ...row, detail: detail(row) })),
     ...(selected && !models.some(row => row.id === selected) ? [{ id: selected, name: selected, detail: 'Saved model' }] : [])];
   const filtered = rows.filter(row => `${row.name} ${row.detail}`.toLowerCase().includes(search.trim().toLowerCase()));
   const options = filtered.map(row => `<li><button type="button" class="advice-row model-row${row.id === selected ? ' selected' : ''}" data-action="select-model" data-model="${esc(row.id)}" data-focus="model-${esc(row.id)}" aria-pressed="${row.id === selected}"><strong>${esc(row.name)}</strong><span>${esc(row.detail)}</span></button></li>`).join('');
-  return `${modalHeader('Choose a Codex model', 'Models available to the ChatGPT account connected to Draft Desk.')}<div class="modal-content">
+  return `${modalHeader(t(`Choose a ${name} model`, `Модель ${name}`), t(`Models available to the ${name} account connected to Draft Desk.`, `Доступные модели подключённого аккаунта ${name}.`))}<div class="modal-content">
     <input type="search" id="model-search" data-focus="model-search" aria-label="Search models" placeholder="Search models…" value="${esc(search)}" autofocus/>
     ${loading ? '<p class="model-message" role="status">Loading models…</p>' : error ? `<p class="model-message chat-problem" role="status">${esc(error)}</p>` : ''}
-    ${options ? `<ul class="advice-list model-list" aria-label="Codex models">${options}</ul>` : '<p class="model-message">No matching models.</p>'}
+    ${options ? `<ul class="advice-list model-list" aria-label="${esc(name)} models">${options}</ul>` : '<p class="model-message">No matching models.</p>'}
     <label class="model-custom"><span class="field-label">Custom model ID</span><input type="text" id="model-custom" data-focus="model-custom" maxlength="64" placeholder="Model ID" value="${esc(modal.custom || '')}"/></label>
     </div><div class="modal-footer"><span class="small">Set reasoning separately for hero picks, game plans and match reviews.</span>${button('Use custom model', 'custom-model', { small: true })}</div>`;
 }
@@ -851,26 +960,27 @@ function adviceLabel(row) {
 function reviewControls() {
   const matches = modal.matches || [];
   const active = snapshot.reviewing || busy.has('analyze-match');
-  const effort = snapshot.state.codexReviewEffort || 'high';
+  const name = aiName();
+  const effort = snapshot.state[reasoningFields[aiProvider()][2][0]] || 'high';
   const info = active ? 'Analyzing the match. You can close this window and return to Advice history.'
     : !matches.length ? 'Completed ranked matches appear here after OpenDota syncs.'
     : snapshot.chat?.working ? 'Live draft advice is running. You can review a match when it finishes.'
-    : 'Fetch match stats from OpenDota and ask ChatGPT for a detailed review. Uses your connected account.';
+    : t(`Fetch match stats from OpenDota and ask ${name} for a detailed review. Uses your connected account.`, `Статистика матча из OpenDota будет передана ${name} для разбора через подключённый аккаунт.`);
   const match = snapshot.reviewing || modal.matchId || matches[0]?.matchId;
   const options = matches.map(row => `<option value="${esc(row.matchId)}" ${row.matchId === match ? 'selected' : ''}>${esc(adviceTime(row.startTime * 1000))} · ${heroLabel(row.heroId)} · ${row.won ? t('Won','Победа') : t('Lost','Поражение')}</option>`).join('');
-  return `<section class="match-review"><h3>${t('Completed match','Завершённый матч')} · ${esc(effort[0].toUpperCase() + effort.slice(1))}</h3>
+  return `<section class="match-review"><h3>${t('Completed match','Завершённый матч')} · ${esc(name)} · ${esc(effortName(effort))}</h3>
     <p class="small muted" role="status">${esc(info)}</p>
     <div class="review-controls">${options ? `<select id="review-match" data-focus="review-match" aria-label="Completed match" ${active ? 'disabled' : ''}>${options}</select>` : ''}
     ${snapshot.reviewing ? button('Stop review', 'cancel-review', { small: true })
       : options ? button('Analyze match', 'analyze-match', { small: true, primary: true, icon: 'spark', disabled: !!snapshot.chat?.working })
       : ''}</div>
     ${options ? `<div class="profile-actions">${button(modal.roster?.id === match ? 'Refresh opponents' : 'View opponents', 'match-opponents', { small: true })}
-    <span>Public games before this match · no ChatGPT request</span></div>` : ''}
+    <span>Public games before this match · no AI request</span></div>` : ''}
     ${modal.roster?.id === match && modal.roster?.rows ? profileCards(modal.roster.rows) : ''}</section>`;
 }
 function adviceModal() {
   const { entries = [], error, selected, loading } = modal;
-  const header = modalHeader('Advice history', 'The last 100 ChatGPT requests saved on this PC across all match types.');
+  const header = modalHeader('Advice history', 'The last 100 AI requests saved on this PC across all match types.');
   if (loading) return `${header}<div class="modal-content" role="status">Loading advice history…</div>`;
   const warning = error ? `<p class="chat-problem" role="status">${esc(error)}</p>` : '';
   if (!selected) return `${header}<div class="modal-content history-view">${warning}${reviewControls()}<div class="history-header"><h3>${t('Recent requests','Последние запросы')}</h3>${button('Refresh history', 'advice-history', { icon: 'refresh', small: true })}</div>${entries.length ? `<ol class="advice-list">${entries.map(row => `<li><button class="advice-row" type="button" data-action="advice-entry" data-id="${esc(row.id)}">${imageHtml(hero(row.pick || row.myHero), "history-portrait")}<strong>${esc(adviceLabel(row))}</strong><span>${esc([adviceTime(row.startedAt), adviceStatus(row.status), adviceDuration(row.elapsedMs)].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ol>` : '<p class="muted">No advice requests yet.</p>'}</div>`;
@@ -883,7 +993,7 @@ function adviceModal() {
     line('Position', `${languageRoles()[selected.role] || t('Any role','Любая')} · ${localText(selected.side)}`), line(selected.kind === 'review' ? 'Source' : 'Patch sample', [selected.patch, localText(selected.sample)].filter(Boolean).join(' · ')),
     line('Allies', lineup(selected.allies)), line('Enemies', lineup(selected.enemies)), line('Bans', lineup(selected.bans)),
     line('Started by', selected.auto ? 'Automatic pick update' : 'Manual request'), line('Screenshot', selected.screenshot),
-    line('Model', selected.model || 'Codex default'), line('Reasoning', selected.effort)].join('');
+    line('Assistant', aiName(selected.provider)), line('Model', selected.model || defaultModelName(selected.provider === 'claude' ? 'claude' : 'chatgpt')), line('Reasoning', effortName(selected.effort))].join('');
   return `${header}<div class="modal-content">${warning}${button('Back to requests', 'advice-history', { small: true })}<dl class="detail-list advice-details">${details}</dl><h3>Answer</h3><pre class="prompt-text advice-text" tabindex="0">${answerText(selected.answer || t('No answer recorded.','Ответ не записан.'))}</pre><h3>Prompt</h3><pre class="prompt-text advice-text" tabindex="0">${esc(selected.prompt)}</pre></div>`;
 }
 function opponentModal() {
@@ -936,11 +1046,11 @@ function heroPickerModal() {
   return `${modalHeader(name, 'Heroes already picked or banned are excluded.')}<div class="modal-tools"><label class="search-field">${icon('search')}<input type="search" id="hero-search" data-focus="hero-search" value="${esc(heroSearch)}" placeholder="Hero name or shortcut (DK, PL…)" aria-label="Search heroes to add" autofocus/></label><div class="modal-tabs"><button type="button" data-action="picker-filter" data-pool="false" class="${!pickerPoolOnly ? 'active' : ''}">All heroes</button><button type="button" data-action="picker-filter" data-pool="true" class="${pickerPoolOnly ? 'active' : ''}">My pool</button></div></div><div class="modal-content hero-picker-content"><div class="picker-list">${available.map(h => `<button type="button" class="picker-hero" data-action="pick-hero" data-id="${h.id}">${imageHtml(h, '')}<div><div class="picker-hero-name">${esc(h.localized_name)}</div><div class="picker-hero-roles">${esc((h.roles || []).slice(0, 3).join(' · '))}</div></div>${snapshot.state.heroPool.includes(h.id) ? '<span class="picker-pool-dot" title="In your hero pool"></span>' : ''}</button>`).join('')}</div>${available.length ? '' : '<div class="empty-state"><h3>No matching heroes</h3>Try another name or switch to all heroes.</div>'}</div><div class="modal-footer"><span class="small">${available.length} heroes available · green dots mark your pool</span>${button('Cancel', 'close-modal', { small: true })}</div>`;
 }
 function promptModal() {
-  const screenshotNote = snapshot.state.includeScreenshot ? 'A screenshot of the visible Dota window goes with each ask.' : 'No screenshot included. Enable one in Connections.';
+  const screenshotNote = snapshot.state.includeScreenshot ? 'A screenshot of the visible Dota window goes with each ask.' : 'No screenshot included. Enable one in Settings.';
   const style = snapshot.state.briefStyle === 'full' ? 'full' : 'short';
-  const styles = `<div class="modal-tabs prompt-style" role="group" aria-label="What ChatGPT gets">${[['short', 'Short brief'], ['full', 'Full evidence']].map(([value, label]) => `<button type="button" class="${style === value ? 'active' : ''}" data-action="brief-style" data-style="${value}" aria-pressed="${style === value}">${label}</button>`).join('')}</div>`;
-  const about = snapshot.state.uiLocale === 'ru' ? (style === 'full' ? 'Все показатели по доступным героям. Подготовка ответа может занять больше времени.' : 'Составы, доступные герои и статистика лидеров. Приложение прочитает выбор из последней строки ответа.') : style === 'full' ? 'Every measured number for every hero you can pick. Long; free ChatGPT may answer more slowly.' : 'The draft, every hero you can pick, numbers for the strongest, and a fixed last line Draft Desk reads back.';
-  return `${modalHeader('A better question. A better pick.', 'Review exactly what goes into your ChatGPT conversation.')}<div class="modal-content">${styles}<div class="prompt-intro">${icon('spark')}<span>${about} ${t('It goes to ChatGPT in the background through the Codex CLI; the answer appears in Draft Desk.', 'Запрос уходит в ChatGPT через Codex CLI. Ответ появится на доске.')}</span></div>${modal.loading ? '<div class="loading-placeholder"><span class="loading-indicator"></span>Building your draft prompt…</div>' : `<pre class="prompt-text" tabindex="0">${esc(modal.text)}</pre>`}</div><div class="modal-footer"><span class="small">${modal.loading ? '' : `${numberLabel(modal.text.length)} ${t('characters.', 'символов.')} `}${esc(t(screenshotNote, snapshot.state.includeScreenshot ? 'Прикладывается скриншот Dota.' : 'Без скриншота. Изменить можно в настройках.'))}</span><div class="modal-footer-actions">${button('Copy', 'copy-prompt', { icon: 'copy', small: true, disabled: modal.loading })}${button('Ask ChatGPT', 'open-chatgpt', { primary: true, icon: 'arrow', disabled: modal.loading })}</div></div>`;
+  const styles = `<div class="modal-tabs prompt-style" role="group" aria-label="What the AI gets">${[['short', 'Short brief'], ['full', 'Full evidence']].map(([value, label]) => `<button type="button" class="${style === value ? 'active' : ''}" data-action="brief-style" data-style="${value}" aria-pressed="${style === value}">${label}</button>`).join('')}</div>`;
+  const about = snapshot.state.uiLocale === 'ru' ? (style === 'full' ? 'Все показатели по доступным героям. Подготовка ответа может занять больше времени.' : 'Составы, доступные герои и статистика лидеров. Приложение прочитает выбор из последней строки ответа.') : style === 'full' ? 'Every measured number for every hero you can pick. Long; the AI may answer more slowly.' : 'The draft, every hero you can pick, numbers for the strongest, and a fixed last line Draft Desk reads back.';
+  return `${modalHeader('A better question. A better pick.', 'Review exactly what goes to the AI.')}<div class="modal-content">${styles}<div class="prompt-intro">${icon('spark')}<span>${about} ${t(`It goes to ${aiName()} in the background through ${aiProvider() === 'claude' ? 'Claude Code' : 'the Codex CLI'}; the answer appears in Draft Desk.`, `Запрос уходит в ${aiName()} через ${aiProvider() === 'claude' ? 'Claude Code' : 'Codex CLI'}. Ответ появится на доске.`)}</span></div>${modal.loading ? '<div class="loading-placeholder"><span class="loading-indicator"></span>Building your draft prompt…</div>' : `<pre class="prompt-text" tabindex="0">${esc(modal.text)}</pre>`}</div><div class="modal-footer"><span class="small">${modal.loading ? '' : `${numberLabel(modal.text.length)} ${t('characters.', 'символов.')} `}${esc(t(screenshotNote, snapshot.state.includeScreenshot ? 'Прикладывается скриншот Dota.' : 'Без скриншота. Изменить можно в настройках.'))}</span><div class="modal-footer-actions">${button('Copy', 'copy-prompt', { icon: 'copy', small: true, disabled: modal.loading })}${button('Ask AI', 'ask-ai', { primary: true, icon: 'arrow', disabled: modal.loading })}</div></div>`;
 }
 const categoryOptions = [['1', 'Position 1 · Carry'], ['2', 'Position 2 · Mid'], ['3', 'Position 3 · Offlane'], ['4', 'Position 4 · Soft support'], ['5', 'Position 5 · Hard support'], ['pool', 'Pool, no position'], ['bans', 'Ban list (ban helper)'], ['ignore', 'Ignore (cosmetics…)']];
 function layoutModal() {
@@ -1046,6 +1156,11 @@ function pointerRectangle(pointer) {
   return { x: Math.min(pointer.start.x, pointer.current.x), y: Math.min(pointer.start.y, pointer.current.y), width: Math.abs(pointer.start.x - pointer.current.x), height: Math.abs(pointer.start.y - pointer.current.y) };
 }
 
+function openSettings(group = 'all') {
+  if (activeView !== 'connections') viewBeforeSettings = activeView;
+  connectionGroup = group;
+  activeView = 'connections';
+}
 
 const timingsView = createTimingsView({ api, render, update, esc, t, icon, button, toggle, imageHtml });
 async function handleAction(event) {
@@ -1054,12 +1169,19 @@ async function handleAction(event) {
   const target = event.target.closest('[data-action]');
   if (!target || target.disabled) return;
   const action = target.dataset.action;
-  if (action === 'view') { if (target.dataset.view === 'connections') connectionGroup = 'all'; activeView = target.dataset.view; render(); window.scrollTo(0, 0); return; }
+  if (action === 'view') {
+    if (activeView === 'connections' && target.classList.contains('settings-button')) activeView = viewBeforeSettings;
+    else if (target.dataset.view === 'connections') openSettings();
+    else activeView = target.dataset.view;
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
   if (action === 'connection-tab') { connectionGroup = target.dataset.group; render(); return; }
   if (action === 'toggle-timing') return update({ timingOverlay: !snapshot.state.timingOverlay });
   if (action === 'retry-timings') return timingsView.action('retry');
   if (action === 'timing-feed') {
-    connectionGroup = 'game'; activeView = 'connections';
+    openSettings('game');
     render();
     app.querySelector('[data-action="install-gsi"]')?.closest('.connection-card')?.scrollIntoView({ block: 'center' });
     return;
@@ -1187,19 +1309,21 @@ async function handleAction(event) {
   if (action === 'pool-filter') { poolFilter = target.dataset.filter; render(); return; }
   if (action === 'toggle-screenshot') { await update({ includeScreenshot: !snapshot.state.includeScreenshot }); return; }
   if (action === 'choose-model') {
-    const picker = { type: 'models', loading: true };
+    const provider = target.dataset.provider === 'claude' ? 'claude' : 'chatgpt';
+    const picker = { type: 'models', loading: true, provider };
     showModal(picker);
-    try { picker.models = await api.listCodexModels(); }
+    try { picker.models = await api.listModels(provider); }
     catch (error) { picker.error = error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); }
     finally { picker.loading = false; if (modal === picker) renderModal(); }
     return;
   }
   if ((action === 'select-model' || action === 'custom-model') && modal?.type === 'models') {
+    const provider = modal.provider === 'claude' ? 'claude' : 'chatgpt';
     const id = action === 'custom-model' ? String(modal.custom || '').trim() : target.dataset.model;
-    if (action === 'custom-model' && !/^[\w.:-]{1,64}$/.test(id)) { toast('Enter a valid model ID.', true); return; }
+    if (action === 'custom-model' && !MODEL_ID[provider].test(id)) { toast('Enter a valid model ID.', true); return; }
     const row = modal.models?.find(model => id ? model.id === id : model.isDefault);
-    const changes = { codexModel: id };
-    if (row?.efforts.length) for (const [field] of reasoningFields) {
+    const changes = { [MODEL_FIELD[provider]]: id };
+    if (row?.efforts.length) for (const [field] of reasoningFields[provider]) {
       if (!row.efforts.includes(snapshot.state[field])) changes[field] = row.defaultEffort;
     }
     closeModal();
@@ -1268,20 +1392,42 @@ async function handleAction(event) {
   if (action === 'toggle-log') { logOpen = !logOpen; render(); return; }
   if (action === 'review-draft') { await task(action, async () => { const result = await api.reviewDraft(target.dataset.key || null); toast(result.message); }); return; }
   if (action === 'toggle-chat-text') { chatTextOpen = !chatTextOpen; render(); return; }
-  if (action === 'open-chatgpt') {
+  if (action === 'ask-ai') {
     await task(action, async () => {
       await flushFields();
-      await api.askChatGPT();
+      await api.askAI();
       closeModal();
     }); return;
   }
-  if (action === 'chat-cancel') { await task(action, async () => applySnapshot(await api.stopChatGPT())); return; }
-  if (action === 'codex-sign-in') { await task(action, async () => { applySnapshot(await api.codexSignIn()); toast('The ChatGPT sign-in page is opening in your browser.'); }); return; }
-  if (action === 'codex-cancel-sign-in') { await task(action, async () => applySnapshot(await api.codexCancelSignIn())); return; }
-  if (action === 'codex-open-sign-in') { await task(action, () => api.codexOpenSignIn()); return; }
-  if (action === 'codex-sign-out') { await task(action, async () => { applySnapshot(await api.codexSignOut()); toast('Signed out of ChatGPT in Draft Desk.'); }); return; }
-  if (action === 'codex-switch') { await task(action, async () => { applySnapshot(await api.codexSwitch()); toast('Signed out. Choose the other account on the ChatGPT page in your browser.'); }); return; }
-  if (action === 'codex-refresh') { await task(action, async () => applySnapshot(await api.codexRefresh())); return; }
+  if (action === 'chat-cancel') { await task(action, async () => applySnapshot(await api.stopAI())); return; }
+  if (action === 'go-sign-in') { openSettings('ai'); render(); window.scrollTo(0, 0); return; }
+  if (action === 'set-provider') {
+    const provider = target.dataset.provider === 'claude' ? 'claude' : 'chatgpt';
+    if (provider !== aiProvider()) await update({ aiProvider: provider });
+    return;
+  }
+  if (action.startsWith('ai-') && PROVIDERS.includes(target.dataset.provider)) {
+    const provider = target.dataset.provider;
+    const name = aiName(provider);
+    const key = target.dataset.console === 'true' ? 'ai-sign-in-console' : `${action}-${provider}`;
+    if (action === 'ai-sign-in') await task(key, async () => {
+      applySnapshot(await api.aiSignIn(provider, { console: target.dataset.console === 'true' }));
+      toast(`The ${name} sign-in page is opening in your browser.`);
+    });
+    if (action === 'ai-cancel-sign-in') await task(key, async () => { signInCode = ''; applySnapshot(await api.aiCancelSignIn(provider)); });
+    if (action === 'ai-open-sign-in') await task(key, () => api.aiOpenSignIn(provider));
+    if (action === 'ai-submit-code') await task(key, async () => {
+      const code = signInCode.trim();
+      if (!code) throw new Error('Paste the code from the sign-in page first.');
+      applySnapshot(await api.aiSubmitCode(provider, code));
+      signInCode = '';
+      render();
+    });
+    if (action === 'ai-sign-out') await task(key, async () => { applySnapshot(await api.aiSignOut(provider)); toast(`Signed out of ${name} in Draft Desk.`); });
+    if (action === 'ai-switch') await task(key, async () => { applySnapshot(await api.aiSwitch(provider)); toast(`Signed out. Choose the other account on the ${name} page in your browser.`); });
+    if (action === 'ai-refresh') await task(key, async () => applySnapshot(await api.aiRefresh(provider)));
+    return;
+  }
   if (action === 'toggle-auto-ask') { await update({ autoAsk: !snapshot.state.autoAsk }); return; }
   if (action === 'set-side') { await update({ side: target.dataset.side }); return; }
   if (action === 'rescan-layouts') { await task(action, async () => { applySnapshot(await api.rescanLayouts()); toast(`${snapshot.layouts.length} hero layouts found.`); }); return; }
@@ -1317,6 +1463,26 @@ async function handleAction(event) {
   }
   if (action === 'install-gsi') { await task(action, async () => { applySnapshot(await api.installGsi()); toast('Game feed configured. Restart Dota to load the configuration.'); }); return; }
   if (action === 'open-dotabuff') { await task(action, () => api.openDotabuff()); return; }
+  if (action === 'stratz-token-page') { await task(action, () => api.openStratzTokenPage()); return; }
+  if (action === 'stratz-connect') {
+    await task(action, async () => {
+      // The typed token leaves the window once; only the main process keeps it.
+      const typed = stratzToken;
+      stratzToken = '';
+      applySnapshot(await api.stratzConnect(typed));
+      if (snapshot.stratz?.connected) toast(snapshot.stratz.active ? `STRATZ connected · ${snapshot.stratz.label}.` : 'STRATZ connected. Choose a rank bracket.');
+      else { stratzToken = typed; if (snapshot.stratz?.error) toast(snapshot.stratz.error, true); }
+    });
+    return;
+  }
+  if (action === 'stratz-disconnect') { await task(action, async () => { applySnapshot(await api.stratzDisconnect()); toast('STRATZ disconnected. Draft Desk forgot the token.'); }); return; }
+  if (action === 'stratz-refresh') {
+    await task(action, async () => {
+      applySnapshot(await api.refreshStratz());
+      if (snapshot.stratz?.error) toast(snapshot.stratz.error, true);
+    });
+    return;
+  }
   if (action === 'refresh-stats') {
     await task(action, async () => {
       applySnapshot(await api.refreshStats());
@@ -1390,6 +1556,8 @@ document.addEventListener('input', event => {
     renderModal();
   }
   if (event.target.id === 'model-custom' && modal?.type === 'models') modal.custom = event.target.value;
+  if (event.target.id === 'claude-sign-in-code') signInCode = event.target.value;
+  if (event.target.id === 'stratz-token') stratzToken = event.target.value;
   if (event.target.id === 'pool-search') { poolSearch = event.target.value; render(); }
 });
 document.addEventListener('change', event => {
@@ -1403,11 +1571,14 @@ document.addEventListener('change', event => {
     const { [target.dataset.comfort]: _old, ...comfort } = snapshot.state.comfort || {};
     update({ comfort: target.value ? { ...comfort, [target.dataset.comfort]: Number(target.value) } : comfort });
   }
-  const reasoning = reasoningFields.find(([, id]) => id === target.id);
+  const reasoning = [...reasoningFields.chatgpt, ...reasoningFields.claude].find(([, id]) => id === target.id);
   if (target.id === 'review-match' && modal?.type === 'advice') { modal.matchId = target.value; renderModal(); }
   if (reasoning) update({ [reasoning[0]]: target.value });
   if (target.id === 'draft-mode') update({ matchType: target.value });
   if (target.id === 'draft-side') update({ side: target.value });
+  if (target.id === 'stratz-bracket') {
+    task('stratz-bracket', async () => applySnapshot(await api.setStratzBracket(target.value)));
+  }
   if (target.id === 'timing-hero') timingsView.action('hero', target.value);
   if (target.id === 'timing-role') timingsView.action('role', target.value);
   if (target.id === 'tm-own') timingsView.action('own', target.value);

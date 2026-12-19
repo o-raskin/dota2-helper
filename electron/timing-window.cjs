@@ -39,7 +39,7 @@ function createTimingWindow({ backgroundTest, mark } = {}) {
   function paint() {
     if (!ready || !latest || !win) return;
     const { options, ...card } = latest;
-    const nextHeight = picking ? 250 : card.plan ? 222 : 166;
+    const nextHeight = picking ? 250 : card.plan || card.start ? 222 : 166;
     if (height !== nextHeight || !win.isVisible()) {
       height = nextHeight;
       position();
@@ -57,7 +57,7 @@ function createTimingWindow({ backgroundTest, mark } = {}) {
       return;
     }
     if (!win) {
-      height = card.plan ? 222 : 166;
+      height = card.plan || card.start ? 222 : 166;
       win = new BrowserWindow({ width, height, frame: false, show: false, resizable: false, focusable: false,
         skipTaskbar: true, fullscreenable: false, minimizable: false, maximizable: false, backgroundColor: '#0f171f',
         title: 'Draft Desk · Timings', webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false,

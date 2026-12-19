@@ -17,6 +17,17 @@ test('ban messages require complete announcements with exact hero names', () => 
   assert.deepEqual(parseBanMessages(null, heroes), []);
   assert.deepEqual(parseBanMessages('Axe has been Banned.\n' + ' '.repeat(32768), heroes), []);
 });
+test('only OCR may repair the clipped system suffix and it still requires the full hero name', () => {
+  const texts = [
+    'Nyx Assassin nas been bannea', 'Nyx Assassin nas Deen banned.', 'Axe has been banneo',
+    'Nyx Assass:n nas been bannea', 'Pudqe has been banned.', '[Allies] Lina has been Banned.',
+    'Player: Lion nas been bannea', 'Pudge has been nominated', 'Bane has been banned by me',
+    'Запрещен герой- Invoker', 'Запрещён герой. Bane', 'Запрещён герой Lina',
+    'Игрок: Запрещен герой Lion', 'Запрещён герой', 'Запрещён герой Лина'
+  ].join('\n');
+  assert.deepEqual(parseBanMessages(texts, heroes), []);
+  assert.deepEqual(parseBanMessages(texts, heroes, { ocr:true }), [88,2,74,3,25]);
+});
 test('OCR needs two fresh frames, ignores repeats and preserves scrolled-off announcements', () => {
   const tracker = createBanTracker();
   assert.equal(tracker.read([2,5], 100), null);

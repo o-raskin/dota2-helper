@@ -30,7 +30,7 @@ async function run() {
   let browser;
   try {
     browser = await chromium.launch({ ...(browserPath ? { executablePath: browserPath } : {}), headless: true });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(({ heroes, dataUrl }) => {
       const snapshot = { heroes, state: { heroPool: [2, 5], allies: [], enemies: [], banned: [], comfort: {}, role: 'any', side: 'radiant', notes: '', patch: '' }, recommendations: [], layouts: [], integration: { gsi: {}, vision: { enabled: false, status: 'off', message: 'Ready to read the draft.', calibrated: false, slots: [] } }, stats: {}, sources: {} };
@@ -49,6 +49,13 @@ async function run() {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.locator('.draft-controls').waitFor();
     assert.equal(await page.locator('.pick-clock').count(), 0);
+    const embers = page.locator('.brand .phoenix-embers');
+    const ambient = await embers.evaluate(el => el.getAnimations({ subtree: true }).length);
+    assert(ambient > 0);
+    await page.locator('.brand').hover();
+    assert(await embers.locator('i').count() > ambient, 'hover adds a short burst');
+    await page.mouse.move(0, 0);
+    const firstSpark = await embers.locator('i').first().elementHandle();
     await page.evaluate(() => {
       const draft = window.__testSnapshot;
       Object.assign(draft.state, { side: 'dire', allies: [2, 5], enemies: [8] });
@@ -62,6 +69,19 @@ async function run() {
       window.__emitTestSnapshot();
     });
     const lanes = page.locator('.draft-lane');
+    assert(await firstSpark.evaluate(el => el.isConnected && el.getAnimations()[0]?.playState === 'running'),
+      'draft changes preserve the existing embers');
+    assert.equal(await lanes.locator('.new-pick').count(), 3);
+    assert.equal(await lanes.first().locator('[data-action="my-slot"]').count(), 1);
+    assert.equal(await page.locator('.prepick-strip').count(), 0);
+    const glow = () => page.locator('.nav-button.active').evaluate(el => getComputedStyle(el, '::after').animationName);
+    assert.notEqual(await glow(), 'none');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForFunction(() => !document.querySelector('.phoenix-embers').childElementCount);
+    assert.equal(await glow(), 'none');
+    assert.equal(await lanes.locator('.new-pick').first().evaluate(el => getComputedStyle(el, '::before').animationName), 'none');
+    await page.evaluate(() => { window.__testSnapshot.live = { seconds: 10 }; window.__emitTestSnapshot(); });
+    assert.equal(await lanes.locator('.new-pick').count(), 0, 'showing the clock does not replay pick highlights');
     assert.equal(await lanes.first().locator('.hero-slot').nth(3).getAttribute('data-player'), '8');
     assert.equal(await lanes.last().locator('.hero-slot').nth(4).getAttribute('data-player'), '4');
     assert.equal(await lanes.first().locator('.hero-slot').first().innerText(), 'YOU');
@@ -113,10 +133,26 @@ async function run() {
     assert(Math.abs(calibration.aspectRatio - 1920 / 1080) < 0.001);
     await page.locator('[data-action="vision-toggle"]').first().click();
     assert.equal(await page.locator('[data-action="vision-toggle"]').first().getAttribute('aria-checked'), 'true');
-    await page.locator('[data-action="view"][data-view="connections"]').first().click();
+    const gear = page.locator('.topbar').getByRole('button', { name: 'Settings', exact: true });
+    assert.equal(await gear.getAttribute('title'), 'Settings');
+    await gear.press('Enter');
+    assert.equal(await gear.getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('.vision-mini-slot').count(), 10);
     await page.locator('[data-action="vision-reset"]').click();
     assert.equal(await page.locator('[data-action="vision-reset"]').isDisabled(), true);
+    await gear.press('Space');
+    assert.equal(await page.locator('.nav-button.active').getAttribute('data-view'), 'draft');
+    assert.equal(await gear.getAttribute('aria-pressed'), 'false');
+    await page.locator('.nav-button[data-view="pool"]').click();
+    await page.locator('#pool-search').fill('Axe');
+    await gear.click();
+    await page.locator('[data-action="connection-tab"][data-group="game"]').click();
+    await gear.click();
+    assert.equal(await page.locator('.nav-button.active').getAttribute('data-view'), 'pool');
+    assert.equal(await page.locator('#pool-search').inputValue(), 'Axe');
+    await page.locator('.statusbar-item[data-view="connections"]').click();
+    await gear.click();
+    assert.equal(await page.locator('.nav-button.active').getAttribute('data-view'), 'pool');
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ calibrationAnchors: 4, normalizedSlots: 10, interpolation: 'passed', visualCues: true, snapshotDuringDrag: 'passed', confirmationRequired: true, errors }));
   } finally {

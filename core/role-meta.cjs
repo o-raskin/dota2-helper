@@ -18,7 +18,7 @@ function signals(meta, heroId, role, baseline) {
     const overall = rows.reduce((n, x) => n + x.rate * x.games, 0) / total;
     const confidence = sample.games / (sample.games + 1200);
     shift += confidence * Math.max(-5, Math.min(5, sample.rate - overall));
-    extra.position = { ...measure(sample), role, share: rounded(100 * sample.games / total) };
+    extra.position = { ...measure(sample), role, share: rounded(100 * sample.games / total), source: meta.position.label || null };
   }
   const high = meta.high?.rows?.[heroId]?.[role];
   if (valid(high)) {

@@ -1,11 +1,18 @@
-import { timingCard, clock, rate, itemImage, whyBuy, partName } from './timing-card.js';
+import { timingCard, clock, rate, itemImage, whyBuy, partName, startItems } from './timing-card.js';
 
 const metrics = ['lh', 'gpm', 'xpm'];
 
 export function createTimingsView({ api, render, update, esc, t, icon, button, toggle, imageHtml }) {
   let selected = null, role = null, minute = 15, metric = 'lh', request, report, retry;
   let bag = [], threats = [], active, planKey, plan, planError;
+  // STRATZ purchases for the player's rank bracket: one request per hero, position and bracket.
+  let rankKey = null, rankReport = null, locale = 'en';
   const statNames = () => ({ lh: t('Last hits', 'Добивания'), gpm: 'GPM', xpm: 'XPM' });
+  // When saved data was fetched: 19 Dec, 03:02.
+  const when = at => new Date(at).toLocaleString(locale === 'ru' ? 'ru-RU' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  // The checkpoint ahead of the game clock, as on the overlay: 1:00 until 0:59, 2:00 from 1:00.
+  const target = seconds => seconds < 0 ? report.step : (Math.floor(seconds / (report.step * 60)) + 1) * report.step;
+  const startStrip = (items, note) => `<div class="tm-start"><b>${t('Start','Старт')}</b>${startItems({ items }, t)}<small>${note}</small></div>`;
 
   function load(id, patch) {
     const key = [id, patch?.name, patch?.since].join('/');
@@ -29,6 +36,7 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
     if (name === 'hero') { selected = Number(value) || null; role = null; }
     if (name === 'role') role = value;
     if (name === 'retry') request = null;
+    if (name === 'rank-retry') rankKey = null;
     if (name === 'side') return update({ timingSide: value });
     if (name === 'own' && value && bag.length < 15) bag.push(value);
     if (name === 'remove') bag.splice(Number(value), 1);
@@ -96,6 +104,9 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
     const path = field => points.map((p, i) => xy(p, i, field).join(','));
     const band = [...path('high'), ...path('low').reverse()].join(' ');
     const [x, y] = xy(point, points.indexOf(point), 'median');
+    // A label every 5 minutes, every 10 in long samples. Rows of purchases pick any minute.
+    const every = points.at(-1).minute > 60 ? 10 : 5;
+    const ticks = points.filter(p => p.minute % every === 0);
     return `<div class="tm-stats">${metrics.map(key => `
       <button data-timing="metric" data-value="${key}" aria-pressed="${metric === key}" data-focus="tm-${key}">
         <span>${names[key]}</span>
@@ -108,12 +119,12 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
           <polygon points="${band}" fill="#76cce333" stroke="none"/>
           <polyline points="${path('median').join(' ')}" stroke="#8de4ed" stroke-width="2.5"/>
           <path stroke="#b8f2fd99" stroke-dasharray="3 5" d="M${x} 0V132"/>
-          ${points.map((p, i) => { const [cx, cy] = xy(p, i, 'median'); return `<circle cx="${cx}" cy="${cy}" r="3.3" fill="#aceaf6" stroke="#132e42"/>`; }).join('')}
+          ${ticks.map(p => { const [cx, cy] = xy(p, points.indexOf(p), 'median'); return `<circle cx="${cx}" cy="${cy}" r="3.3" fill="#aceaf6" stroke="#132e42"/>`; }).join('')}
           <circle cx="${x}" cy="${y}" r="7" stroke="#c0fcff" fill="#427a85" stroke-width="2.5"/>
         </svg>
-        <div class="tm-ticks">${points.map(p => `<button data-timing="minute" data-value="${p.minute}" data-focus="tm-m-${p.minute}"
+        <div class="tm-ticks">${points.map(p => !ticks.includes(p) ? '<span></span>' : `<span><button data-timing="minute" data-value="${p.minute}" data-focus="tm-m-${p.minute}"
           aria-pressed="${p === point}" title="${p.minute}:00 · ${names[metric]} · ${p[metric].median} · n = ${p.count}">
-          <b>${p[metric].median}</b>${p.minute}:00</button>`).join('')}</div>
+          <b>${p[metric].median}</b>${p.minute}:00</button></span>`).join('')}</div>
       </div>
       <div class="tm-caption"><span>${t('Median and middle 50% of games','Медиана и диапазон от 25-го до 75-го процентиля')}</span>
         <span>${t('Games at','Игр к')} ${point.minute}:00 · ${point.count}</span></div>`;
@@ -123,6 +134,7 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
     const rows = group.items.filter(item => item.median <= group.points.at(-1).minute * 60);
     return `<section class="panel tm-purchases">
       <header><h2>${t('Frequent purchases', 'Частые покупки')}</h2><span>${t('First purchase in each game','Первая покупка в матче')}</span></header>
+      ${group.start?.items.length ? startStrip(group.start.items.map(item => ({ ...item, icon: report.icons[item.key] })), t(`Before the horn, in half of ${group.start.games} games or more`, `До горна, хотя бы в половине из ${group.start.games} игр`)) : ''}
       ${!rows.length ? `<p>${t('Not enough repeated purchases for this hero.', 'По этому герою мало повторяющихся покупок.')}</p>` :
       `<div class="tm-items">
         <div class="tm-row"><span>${t('Item','Предмет')}</span><span>${t('Median','Медиана')}</span><span>${t('Middle 50%','50% покупок')}</span><span>${t('Pick rate','Частота')}</span></div>
@@ -136,6 +148,51 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
           </button>`;
         }).join('')}
       </div>`}
+    </section>`;
+  }
+
+  function loadRank(hero, scope, info) {
+    const key = [hero.id, scope, info?.connected ? info.active : ''].join('/');
+    if (rankKey === key) return;
+    rankKey = key;
+    rankReport = null;
+    if (!info?.connected || !info.active) return;
+    api.stratzItems(hero.id, scope).catch(() => ({ error: 'network' })).then(result => {
+      if (rankKey !== key) return;
+      rankReport = result;
+      render();
+    });
+  }
+
+  function rankPurchases(hero, scope, info) {
+    loadRank(hero, scope, info);
+    const where = scope === 'any' ? t('all positions', 'все позиции') : t('position ', 'позиция ') + scope;
+    const head = `<header><h2>${t('At your rank', 'На вашем ранге')}</h2><span>STRATZ${info?.active ? ' · ' + esc(info.label) + ' · ' + where : ''}</span></header>`;
+    const note = (text, retryable = false) => `<section class="panel tm-purchases tm-rank">${head}<p>${text}</p>
+      ${retryable ? `<p><button class="button small-button" data-timing="rank-retry">${t('Retry', 'Повторить')}</button></p>` : ''}</section>`;
+    if (!info?.connected) return note(t('Connect STRATZ in Settings to see what players in your rank bracket buy on this hero.',
+      'Подключите STRATZ в настройках, чтобы видеть, что покупают на этом герое игроки вашего ранга.'));
+    if (!info.active) return note(t('Choose a rank bracket in Settings, on the STRATZ card.', 'Выберите ранг в настройках, на карточке STRATZ.'));
+    if (!rankReport) return note(t('Loading purchases from STRATZ…', 'Загружаем покупки из STRATZ…'));
+    if (rankReport.error) return note(({
+      limit: t('STRATZ request limit reached. Try again in a minute.', 'Достигнут лимит запросов STRATZ. Повторите через минуту.'),
+      token: t('STRATZ rejected the token. Connect it again in Settings.', 'STRATZ не принял токен. Подключите его снова в настройках.'),
+      network: t('STRATZ is unavailable. Try again in a minute.', 'STRATZ недоступен. Повторите через минуту.'),
+    })[rankReport.error] || (rankReport.message ? esc(rankReport.message) : t('STRATZ returned no purchases for this hero.', 'STRATZ не вернул покупки по этому герою.')),
+      rankReport.error !== 'token');
+    if (!rankReport.items.length) return note(t('STRATZ has too few games on this hero and position.', 'У STRATZ мало игр на этом герое и позиции.'));
+    const start = rankReport.start?.items.length ? startStrip(rankReport.start.items.map(item => ({ ...item, icon: rankReport.icons?.[item.key] })),
+      t('Before the horn, in games of your bracket', 'До горна, в играх вашего ранга')) : '';
+    return `<section class="panel tm-purchases tm-rank">${head}${start}
+      <div class="tm-items">
+        <div class="tm-row"><span>${t('Item','Предмет')}</span><span>${t('Median','Медиана')}</span><span>${t('Middle 50%','50% покупок')}</span><span>${t('Games · win rate','Игр · винрейт')}</span></div>
+        <ol class="tm-rank-items">${rankReport.items.map(item => `<li class="tm-row" data-key="${esc(item.key)}">
+          <span>${itemImage(rankReport.icons?.[item.key])}${esc(item.name)}</span>
+          <b>${clock(item.median)}</b><span>${clock(item.low)}–${clock(item.high)}</span>
+          <span><small>${item.games.toLocaleString()}</small>${item.rate}%</span></li>`).join('')}</ol>
+      </div>
+      <p class="tm-rank-note">${rankReport.at ? t('STRATZ data of ', 'Данные STRATZ от ') + when(rankReport.at) + (rankReport.stale ? t(' (STRATZ did not answer, saved copy)', ' (STRATZ не ответил, сохранённая копия)') : '') + '. ' : ''}${t('First purchase of each item in recent games of your bracket, from the same item list as Frequent purchases. Win rate counts games that bought the item, so late items look stronger.',
+        'Первая покупка каждого предмета в недавних играх вашего ранга, по тому же списку предметов, что и «Частые покупки». Винрейт считается по играм, где предмет купили, поэтому у поздних предметов он выше.')}</p>
     </section>`;
   }
 
@@ -176,6 +233,7 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
 
   function view(snapshot) {
     const { heroes, state, timings = {} } = snapshot;
+    locale = state.uiLocale;
     const current = timings.heroId || state.myHero;
     const hero = heroes.find(h => h.id === (selected || current || 97)) || heroes[0];
     load(hero.id, timings.patch);
@@ -185,11 +243,11 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
     const point = group?.points.find(p => p.minute >= minute) || group?.points.at(-1);
     active = hero.id === timings.heroId ? timings : null;
     const planner = shopping(hero, scope, point, role || state.role);
-    const item = group?.items.filter(it => it.median <= point?.minute * 60 && it.median > (point.minute - report.step) * 60)
+    // A purchase usual in the five minutes before the chosen minute.
+    const item = group?.items.filter(it => it.median <= point?.minute * 60 && it.median > (point.minute - 5) * 60)
       .sort((a, b) => b.count - a.count)[0];
     const sample = active?.inventory ? active : undefined;
-    const benchmark = sample ? group?.points.find(p => p.minute * 60 >= sample.seconds - 8 &&
-      p.minute * 60 - sample.seconds <= report.step * 60) : point;
+    const benchmark = sample ? group?.points.find(p => p.minute === target(sample.seconds)) : point;
     const preview = (benchmark || (sample && plan)) && timingCard({ heroId: hero.id, name: hero.localized_name, patch: report.patch,
       scope, locale: state.uiLocale, point: benchmark, sample, plan, item: item && { ...item, icon: report.icons[item.key] } });
     const positions = ['any','1','2','3','4','5'];
@@ -204,7 +262,7 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
         <section class="panel tm-summary">
           <div class="tm-hero">${imageHtml(hero, 'tm-portrait')}
             <div>
-              <span class="tm-source">OpenDota · ${t('League matches','Турнирные матчи')} ${timings.patch ? '· ' + esc(timings.patch.name) : ''}</span>
+              <span class="tm-source">OpenDota · ${t('League matches','Турнирные матчи')} ${timings.patch ? '· ' + esc(timings.patch.name) : ''}${report?.at ? ' · ' + when(report.at) : ''}${report?.stale ? ' · ' + t('OpenDota did not answer, saved copy', 'OpenDota не ответила, сохранённая копия') : ''}</span>
               <div class="tm-choice">
                 <select id="timing-hero" data-focus="timing-hero" aria-label="${t('Hero','Герой')}">
                   ${[...heroes].sort((a,b) => a.localized_name.localeCompare(b.localized_name)).map(h =>
@@ -226,6 +284,7 @@ export function createTimingsView({ api, render, update, esc, t, icon, button, t
             </div>`}
         </section>
         ${point ? purchases(group, point) : ''}
+        ${rankPurchases(hero, role || (/^[1-5]$/.test(state.role) ? state.role : 'any'), snapshot.stratz)}
       </div>${controls(snapshot, preview)}
     </div>`;
   }

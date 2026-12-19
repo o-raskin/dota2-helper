@@ -35,12 +35,12 @@ test('the review file names the lineup, the suggestions and the result', () => {
     matchId: '8123456789', match: 'https://www.opendota.com/matches/8123456789' });
   assert.deepEqual(review.draftDesk.shortlistWhenYouPicked, [{ hero: 'Underlord', sum: 3.1 }, { hero: 'Earthshaker', sum: 2.4 }]);
   assert.match(review.draftDesk.note, /Earthshaker was #2 of 9/);
-  assert.deepEqual(review.chatGPT, { pick: 'Underlord', backups: ['Earthshaker'], youTookIt: false, answer: 'Underlord holds the lane.\nPICK: Underlord | BACKUPS: Earthshaker' });
+  assert.deepEqual(review.aiAssistant, { pick: 'Underlord', backups: ['Earthshaker'], youTookIt: false, answer: 'Underlord holds the lane.\nPICK: Underlord | BACKUPS: Earthshaker' });
   assert.match(review.evidenceNote, /61234 matches, patch 7\.42a/);
   assert.match(review.evidenceNote, /Archived opponent windows are retrospective/);
   assert.equal(review.screenRecognition, undefined);
   const plain = buildReview({ entry: { ...entry, chat: null, result: null, matchId: null, rank: null }, nameOf });
-  assert.equal(plain.chatGPT, null);
+  assert.equal(plain.aiAssistant, null);
   assert.equal(plain.draft.result, 'not known yet');
   assert.equal(plain.draft.match, undefined);
   assert.match(plain.draftDesk.note, /not on the shortlist/);

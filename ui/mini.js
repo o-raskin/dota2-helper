@@ -1,5 +1,6 @@
 // The always-on-top mini window. It never takes focus from Dota: Alt+1…5 set your position.
 import { loadFonts, heroFocus, rationale, releaseMessage } from './presentation.js';
+import { mountEmbers } from './phoenix.js';
 const api = window.draftDesk;
 void loadFonts(api);
 const t = (en, ru) => snapshot?.state.uiLocale === 'ru' ? ru : en;
@@ -22,6 +23,8 @@ function portrait(id) {
 const POSITIONS = [['any', 'Any'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
 const MODES = { ranked: 'Ranked', unranked: 'Unranked', turbo: 'Turbo', bots: 'Vs bots' };
 const SIDES = { unknown: 'Side?', radiant: 'Radiant', dire: 'Dire' };
+// The assistant that answers: the one that wrote the answer shown, or the one chosen in Settings.
+const aiName = (provider = snapshot?.state?.aiProvider) => provider === 'claude' ? 'Claude' : 'ChatGPT';
 
 function pickBlock() {
   const { chat, plan, recommendations = [], state } = snapshot;
@@ -33,13 +36,13 @@ function pickBlock() {
       <div class="sub">${esc([t(plan.lane, {'Off lane':'Офлейн','Mid lane':'Мид','Safe lane':'Лёгкая'}[plan.lane] || plan.lane), lane].filter(Boolean).join(' · ') || t('Locked in','Пик подтверждён'))}</div></div></div>
       ${plan.partner ? `<p class="pick-why">${t('With','Вместе с')} ${esc(heroName(plan.partner.heroId))}</p>` : ''}${advice}`;
   }
-  if (state.allies.length >= 5) return `<div class="label">${t('Your team is complete','Команда собрана')}</div><p class="note">${t('Mark your hero in Draft Desk for a lane plan.', 'Отметьте своего героя на доске для плана игры.')}</p>`;
-  if (!recommendations.length) return `<div class="label">${t('Your shortlist','Ваш пул')}</div><p class="note">${state.heroPool.length ? t('No hero left for this position.', 'На этой позиции нет свободных героев.') : t('Import your hero pool in Draft Desk.', 'Добавьте героев в пул на доске.')}</p>`;
+  if (state.allies.length >= 5) return `<div class="label">${t('Your team is complete','Команда собрана')}</div><p class="note">${t('Mark your hero on the board for a lane plan.', 'Отметьте своего героя на доске для плана игры.')}</p>`;
+  if (!recommendations.length) return `<div class="label">${t('Your shortlist','Ваш пул')}</div><p class="note">${state.heroPool.length ? t('No hero left for this position.', 'На этой позиции нет свободных героев.') : t('Add heroes to your pool on the board.', 'Добавьте героев в пул на доске.')}</p>`;
   const { first, rest, held, ai } = heroFocus(snapshot);
   const poolOnly = !ai && snapshot.unrankedPool;
   const id = first.heroId;
   const info = rationale(snapshot, first, heroName);
-  const label = held ? t('Pinned','Закреплено') : ai ? t('ChatGPT’s pick','Выбор ChatGPT') : poolOnly ? t('Available heroes','Доступны') : t('Local shortlist','Локальный расчёт');
+  const label = held ? t('Pinned','Закреплено') : ai ? t(`${aiName(chat?.provider)}’s pick`,`Выбор ${aiName(chat?.provider)}`) : poolOnly ? t('Available heroes','Доступны') : t('Local shortlist','Локальный расчёт');
   const note = first.hoveredBy ? t('Teammate hovering','Навёлся союзник') : held ? info.stat : info.summary || t('In your pool','В вашем пуле');
   const copy = key => `type="button" data-action="copy" data-id="${key}" title="${t('Copy','Скопировать')} ${esc(heroName(key))}"`;
   const why = held ? t('Paste the name in Dota and confirm the pick.', 'Вставьте имя в поиск Dota и подтвердите пик.') : info.why;
@@ -68,27 +71,31 @@ function statusLine() {
   if (snapshot.released) return releaseMessage(snapshot,heroName);
   if (snapshot.prepared) return t('Pinned · confirm in Dota','Герой закреплён · подтвердите в Dota');
   const { chat, integration = {}, state } = snapshot;
-  const status = integration.chatGPT || {};
+  const status = integration.ai || {};
+  const name = aiName(chat?.provider);
   if (snapshot.live?.tooLate && (!chat?.reply || chat.stale)) return t('Time is short · click a hero to copy','Мало времени · нажмите на имя');
   if (chat?.reply?.problems?.some(row => row.problem === 'taken' && row.heroId === chat.reply.pick?.heroId)) return t('Previous pick taken · local shortlist','Героя забрали · локальный расчёт');
-  if (!snapshot.plan && chat?.refreshing) return t('Updating with ChatGPT…','Обновляем совет ChatGPT…');
+  if (!snapshot.plan && chat?.refreshing) return t(`Updating with ${aiName()}…`,`Обновляем совет ${aiName()}…`);
   if (chat?.reply && chat.refreshing) return t('Updating · showing the last answer.','Обновляем · показан прошлый ответ');
-  if (chat?.limit) return chat.limit.known ? `${t('ChatGPT usage limit · resets at','Лимит ChatGPT · до')} ${new Date(chat.limit.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : t('ChatGPT usage limit · try again later','Лимит ChatGPT · попробуйте позже');
+  if (chat?.limit) return chat.limit.known ? `${t(`${aiName()} usage limit · resets at`,`Лимит ${aiName()} · до`)} ${new Date(chat.limit.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : t(`${aiName()} usage limit · try again later`,`Лимит ${aiName()} · попробуйте позже`);
   if (chat?.error) return chat.error;
   if (chat?.cancelled) return t(status.message || 'Draft changed. Ask again.', 'Запрос остановлен');
   if (chat?.stale) return snapshot.plan ? t('Previous plan','Прошлый план') : t('Draft changed · local shortlist','Драфт изменился · локальный расчёт');
-  if (chat?.kind === 'pick' && chat.reply?.done && !snapshot.recommendations[0]?.advice) return t('No valid ChatGPT pick · local shortlist', 'Нет доступного пика ChatGPT · локальный расчёт');
-  if (chat?.working) return t(status.message || 'Asking ChatGPT…','Запрашиваем совет ChatGPT…');
-  if (chat?.reply?.done) return snapshot.plan ? t('Full plan in Draft Desk.','Полный план в Draft Desk') : t('Click a hero to copy its name','Нажмите на имя, чтобы скопировать');
-  if (snapshot.codex?.checked && !readyToAsk()) return t('Connect ChatGPT in Draft Desk to ask.','Подключите ChatGPT в настройках');
+  if (chat?.kind === 'pick' && chat.reply?.done && !snapshot.recommendations[0]?.advice) return t(`No valid ${name} pick · local shortlist`, `Нет доступного пика ${name} · локальный расчёт`);
+  if (chat?.working) return t(status.message || `Asking ${name}…`,`Запрашиваем совет ${name}…`);
+  if (chat?.reply?.done) return snapshot.plan ? t('Full plan on the board','Полный план на доске') : t('Click a hero to copy its name','Нажмите на имя, чтобы скопировать');
+  if (account()?.checked && !readyToAsk()) return t(`Connect ${aiName()} in Settings.`,`Подключите ${aiName()} в настройках`);
   if (snapshot.state.uiLocale === 'ru') return `Союзники ${state.allies.length}/5 · Соперники ${state.enemies.length}/5`;
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const open = count(5 - state.enemies.length, 'enemy pick', 'enemy picks');
   if (!state.allies.length && !state.enemies.length) return `No picks yet · ${open} open`;
   return `${count(state.allies.length, 'ally', 'allies')} · ${count(state.enemies.length, 'enemy', 'enemies')} · ${open} open`;
 }
+// The chosen assistant's sign-in. ChatGPT needs a ChatGPT account, not an API key.
+const account = () => snapshot?.state?.aiProvider === 'claude' ? snapshot.claude : snapshot?.codex;
 function readyToAsk() {
-  return snapshot.codex?.signedIn && snapshot.codex.method === 'chatgpt' && snapshot.codex.login.status !== 'waiting';
+  const info = account();
+  return Boolean(info?.signedIn && (snapshot.state.aiProvider === 'claude' || info.method === 'chatgpt') && info.login.status !== 'waiting');
 }
 let previousContent = '';
 function render() {
@@ -105,13 +112,14 @@ function render() {
   const source = conflict ? `Dota · Ranked${live.detectedRole ? ' · Pos ' + live.detectedRole : ''}`
     : !integration.vision?.enabled ? t('Screen off','Экран выкл.') : live.autoMode ? t('Auto · Ranked','Авто · Рейтинг') : t('Screen on','Экран вкл.');
   root.setAttribute('aria-busy', 'false');
-  const html = `<header class="bar"><img class="phoenix" alt="" src="./assets/app.svg"><span class="title">Draft <b>Desk</b></span><span class="pinned" title="Always on top" aria-label="Always on top"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3h8l-1 8 4 4H5l4-4zM12 15v7"/></svg>${t('On top','Поверх')}</span><button type="button" class="side ${esc(state.side)}" data-action="side" title="${t('Your side (click to change)','Нажмите, чтобы сменить сторону')}">${state.side === 'unknown' ? t('Side?', 'Сторона?') : SIDES[state.side]}</button><button type="button" class="close" data-action="close" title="${t('Hide the mini window','Скрыть мини-окно')}${integration.miniHotkey ? ' · Ctrl + Shift + F8' : ''}" aria-label="${t('Hide the mini window','Скрыть мини-окно')}">×</button></header>
+  const html = `<header class="bar"><img class="phoenix" alt="" src="./assets/app.svg"><span class="pinned" title="Always on top" aria-label="Always on top"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3h8l-1 8 4 4H5l4-4zM12 15v7"/></svg>${t('On top','Поверх')}</span><button type="button" class="side ${esc(state.side)}" data-action="side" title="${t('Your side (click to change)','Нажмите, чтобы сменить сторону')}">${state.side === 'unknown' ? t('Side?', 'Сторона?') : SIDES[state.side]}</button><button type="button" class="close" data-action="close" title="${t('Hide the mini window','Скрыть мини-окно')}${integration.miniHotkey ? ' · Ctrl + Shift + F8' : ''}" aria-label="${t('Hide the mini window','Скрыть мини-окно')}">×</button></header>
   <div class="context"><button data-action="mode" type="button" title="${t('Change match type','Сменить режим')}">${esc(t(MODES[state.matchType],{ranked:'Рейтинг',unranked:'Обычный',turbo:'Турбо',bots:'С ботами'}[state.matchType]))} ↻</button><span class="${conflict ? 'warn' : ''}">${esc(source)}</span><strong></strong></div>
   <div class="positions" role="group" aria-label="Your position">${POSITIONS.map(([value, label]) => `<button type="button" class="${state.role === value ? 'on' : ''}" data-action="role" data-role="${value}" aria-pressed="${state.role === value}" title="${value === 'any' ? 'Any position (Alt+0)' : `Position ${value} (Alt+${value})`}">${value === 'any' ? t('Any','Все') : label}</button>`).join('')}</div>
   <section class="pick">${pickBlock()}</section>
-  <footer class="foot"><p class="status${chat?.stale || chat?.cancelled ? ' stale' : ''}" role="status">${esc(statusLine())}</p><div class="actions">${choiceControl()}<button type="button" class="ask" data-action="ask" ${pending === 'ask' || (!asking && !readyToAsk()) ? 'disabled' : ''}>${asking ? t('Stop','Стоп') : snapshot.plan ? t('Ask for a game plan','Запросить план игры') : 'ChatGPT'}</button></div>${Number.isInteger(integration.miniShortcuts) && integration.miniShortcuts < 6 ? `<p class="hint">${t('Alt shortcuts are taken by another app.', 'Часть сочетаний Alt занята другим приложением.')}</p>` : ''}</footer>`;
+  <footer class="foot"><p class="status${chat?.stale || chat?.cancelled ? ' stale' : ''}" role="status">${esc(statusLine())}</p><div class="actions">${choiceControl()}<button type="button" class="ask" data-action="ask" ${pending === 'ask' || (!asking && !readyToAsk()) ? 'disabled' : ''}>${asking ? t('Stop','Стоп') : snapshot.plan ? t('Ask for a game plan','Запросить план игры') : esc(aiName())}</button></div>${Number.isInteger(integration.miniShortcuts) && integration.miniShortcuts < 6 ? `<p class="hint">${t('Alt shortcuts are taken by another app.', 'Часть сочетаний Alt занята другим приложением.')}</p>` : ''}</footer>`;
   if (html !== previousContent) {
     root.innerHTML = html;
+    mountEmbers(root.querySelector('.bar'));
     previousContent = html;
     if (scroll && previousHero === root.dataset.hero) root.querySelector('.pick').scrollTop = scroll;
   }
@@ -164,7 +172,7 @@ root.addEventListener('click', event => {
   }
   if (action === 'role') act(action, () => api.updateState({ role: target.dataset.role }));
   if (action === 'side') act(action, () => api.updateState({ side: snapshot.state.side === 'radiant' ? 'dire' : 'radiant' }));
-  if (action === 'ask') act(action, () => snapshot.chat?.working ? api.stopChatGPT() : api.askChatGPT());
+  if (action === 'ask') act(action, () => snapshot.chat?.working ? api.stopAI() : api.askAI());
   if (action === 'close') act(action, () => api.setMiniWindow(false));
 });
 document.addEventListener('error', event => {

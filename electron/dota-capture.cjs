@@ -176,11 +176,12 @@ function createDotaCapture({ testMode = false, onDebug } = {}) {
     if (closed) return Promise.reject(new Error('Dota capture has closed.'));
     if (activeCapture) {
       // A full screenshot must never receive a cropped scan (or vice versa).
-      if (activeCapture.strip === strip) return activeCapture;
+      if (activeCapture.strip === strip && activeCapture.bans === bans) return activeCapture;
       return activeCapture.then(() => capture({ strip, bans }), () => capture({ strip, bans }));
     }
     const operation = nextFrame(strip, bans).catch(error => { disposeWindow(error.message); throw error; });
     operation.strip = strip;
+    operation.bans = bans;
     activeCapture = operation;
     operation.finally(() => { if (activeCapture === operation) activeCapture = null; }).catch(() => {});
     return operation;

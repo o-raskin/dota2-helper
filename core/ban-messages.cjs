@@ -2,7 +2,7 @@
 
 // Only complete system announcements count. Do not look for substrings: players
 // can type hero names, suggestions and full fake announcements after their nick.
-function parseBanMessages(text, heroes) {
+function parseBanMessages(text, heroes, { ocr = false } = {}) {
   if (typeof text !== 'string' || text.length > 32768) return [];
   const normalize = s => s.normalize('NFKC').trim().toLowerCase().replace(/[’‘]/g, "'")
     .replace(/[‐‑–—]/g, '-').replace(/\s+/g, ' ');
@@ -14,7 +14,11 @@ function parseBanMessages(text, heroes) {
     if (line.length > 300) continue;
     const value = normalize(line).replace(/\s*[.!]$/, '').trim();
     const name = /^(.+?) (?:has been|was|is) banned$/.exec(value)?.[1]
+      // On a clipped top line Windows OCR drops the ascenders of h, b
+      // and d. Allow only these substitutions in the announcement suffix.
+      || (ocr && /^(.+?) [hn]as [bd]een banne[dao]$/.exec(value)?.[1])
       || /^запрещ[её]н герой\s*:\s*(.+)$/.exec(value)?.[1]
+      || (ocr && /^запрещ[её]н герой[.\-]?\s+(.+)$/.exec(value)?.[1])
       || /^герой (.+?) запрещ[её]н$/.exec(value)?.[1];
     const latin = name?.replace(/[авекмнорстух]/g, letter => lookalikes[letter]);
     if (latin && names.has(latin)) result.add(names.get(latin));

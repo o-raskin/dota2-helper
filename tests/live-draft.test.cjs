@@ -35,6 +35,9 @@ test('only recent answered picks for the requested model and effort inform the d
   assert.equal(estimateMs([...rows, { ...rows[0], status: 'failed' }, { ...rows[0], kind:'plan' }], 'm','low'), 9500);
   assert.equal(estimateMs(rows, 'm','medium'), 8500);
   assert.equal(estimateMs(rows.slice(0, 2), 'm','low'), 11250);
+  const claude = rows.map(row => ({ ...row, provider: 'claude', elapsedMs: row.elapsedMs / 2 }));
+  assert.equal(estimateMs([...rows, ...claude], 'm','low', 'claude'), 4750, 'each assistant keeps its own timing');
+  assert.equal(estimateMs([...claude, ...rows], 'm','low'), 9500, 'older rows without an assistant are ChatGPT');
   assert.deepEqual(pickBudget(12, 9500), { tooLate: false, timeoutMs: 10000 });
   assert.equal(pickBudget(11, 9500).tooLate, true);
   assert.equal(pickBudget(0, null).tooLate, false);

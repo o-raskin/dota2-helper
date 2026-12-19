@@ -34,6 +34,13 @@ async function run() {
     history: { accountId: seededAccountId, recent: [{ matchId: 555, heroId: 29, startTime: 1797000000, won: true }] } } }));
   const fakeCodex = path.join(root, 'tests', 'fixtures', 'fake-codex.cjs');
   const codexProfile = path.join(profile, 'codex');
+  const fakeClaude = path.join(root, 'tests', 'fixtures', 'fake-claude.cjs');
+  const claudeProfile = path.join(profile, 'claude');
+  const claudeCalls = async () => {
+    try {
+      return (await fs.readFile(path.join(claudeProfile, 'ask-log.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+    } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  };
   const calls = async () => {
     try {
       return (await fs.readFile(path.join(codexProfile, 'exec-log.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
@@ -49,9 +56,43 @@ async function run() {
     throw new Error(message);
   };
   let electron;
+  // A stand-in for the STRATZ API inside the main process. One token works, answers follow
+  // the request, and every query is logged so the test can see which bracket was asked for.
+  const STRATZ_TOKEN = 'smoke-stratz-token-0123456789';
+  const stratzHeroIds = require(path.join(root, 'data', 'heroes.json')).map(hero => hero.id);
+  const installStratz = () => electron.evaluate((_, { token, heroIds }) => {
+    const items = [['magic_wand', 'Magic Wand'], ['power_treads', 'Power Treads'], ['blink', 'Blink Dagger'],
+      ['blade_mail', 'Blade Mail'], ['black_king_bar', 'Black King Bar'], ['tango', 'Tango'], ['branches', 'Iron Branch'], ['quelling_blade', 'Quelling Blade'],
+      ...Array.from({ length: 60 }, (_, i) => [`fixture_item_${i}`, `Fixture item ${i}`])]
+      .map(([key, displayName], i) => ({ id: i + 1, shortName: `item_${key}`, displayName }));
+    const id = key => items.find(item => item.shortName === `item_${key}`).id;
+    globalThis.stratzQueries = [];
+    globalThis.stratzFixture = async (url, options) => {
+      const { query } = JSON.parse(options.body);
+      globalThis.stratzQueries.push(query);
+      if (options.headers.Authorization !== `Bearer ${token}` || options.headers['User-Agent'] !== 'STRATZ_API') {
+        return new Response(JSON.stringify({ errors: [{ message: 'A bearer token is required' }] }), { status: 403 });
+      }
+      if (query.includes('constants')) return Response.json({ data: { constants: { items } } });
+      if (query.includes('itemFullPurchase')) {
+        const plan = [['magic_wand', 8], ['power_treads', 12], ['blink', 16], ['blade_mail', 21], ['black_king_bar', 26]];
+        // Before the horn: Tango, two branches and Quelling Blade; Magic Wand is too rare to list.
+        const start = [['tango', 0, 900], ['branches', 0, 850], ['branches', 1, 700], ['quelling_blade', 0, 600], ['magic_wand', 0, 100]];
+        return Response.json({ data: { heroStats: { itemFullPurchase: plan.flatMap(([key, minute]) => [-2, -1, 0, 1, 2].map(step => ({
+          itemId: id(key), instance: 0, time: minute + step, matchCount: 300 - Math.abs(step) * 100, winCount: 160 - Math.abs(step) * 50 }))),
+          itemStartingPurchase: start.map(([key, instance, matchCount]) => ({ itemId: id(key), instance, matchCount, winCount: matchCount / 2 })) } } });
+      }
+      const bonus = query.includes('DIVINE_IMMORTAL') ? 40 : 0;
+      return Response.json({ data: { heroStats: { stats: heroIds.flatMap(heroId => [1, 2, 3, 4, 5].map(n => ({
+        heroId, position: `POSITION_${n}`, matchCount: 1500, winCount: 700 + bonus + (heroId * 7 + n * 13) % 100 }))) } } });
+    };
+  }, { token: STRATZ_TOKEN, heroIds: stratzHeroIds });
+  const stratzBrackets = async () => (await electron.evaluate(() => globalThis.stratzQueries))
+    .map(query => /stats\(bracketBasicIds: \[(\w+)\]/.exec(query)?.[1]).filter(Boolean);
   const launch = async () => {
     electron = await _electron.launch({ executablePath: process.env.DRAFTDESK_EXECUTABLE || require('electron'), args: [
-      root, '--smoke-test', '--fixture-grid', `--profile-dir=${profile}`, `--fake-codex=${fakeCodex}`,
+      root, '--smoke-test', '--fixture-grid', `--profile-dir=${profile}`, `--fake-codex=${fakeCodex}`, `--fake-claude=${fakeClaude}`,
+      '--fake-stratz=http://stratz.fixture/graphql',
       ...(background ? ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] : [])
     ], timeout: 30000 });
     const page = await electron.firstWindow();
@@ -63,9 +104,11 @@ async function run() {
     const page = await launch();
     await page.evaluate(() => window.draftDesk.updateState({ autoAsk: false }));
     page.on('pageerror', error => errors.push(error.message));
+    await installStratz();
     await electron.evaluate(() => {
       const realFetch = globalThis.fetch;
       globalThis.fetch = (url, options) => {
+        if (String(url).startsWith('http://stratz.fixture/')) return globalThis.stratzFixture(url, options);
         if (String(url).endsWith('/matches/555')) return Promise.resolve(Response.json({ match_id: 555, radiant_win: true, start_time: 1797000000,
           players: [{ player_slot: 1, hero_id: 29, kills: 7, account_id: null, personaname: 'Hidden player' },
             { player_slot: 128, hero_id: 2, kills: 5, account_id: 12345 },
@@ -235,19 +278,20 @@ async function run() {
     assert.equal(await automaticMini.getAttribute('aria-checked'), 'true');
     await automaticMini.click();
     await page.locator('[data-action="toggle-auto-mini"][aria-checked="false"]').waitFor();
-    const readEfforts = () => page.locator('.codex-settings select').evaluateAll(fields => fields.map(field => field.value));
+    const readEfforts = () => page.locator('.codex-card .ai-settings select').evaluateAll(fields => fields.map(field => field.value));
     assert.deepEqual(await readEfforts(), ['medium', 'medium', 'high']);
-    await page.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
+    const codexCard = page.locator('.codex-card');
+    await codexCard.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
+    await codexCard.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
     await fs.writeFile(path.join(codexProfile, 'login-approve'), 'fixture@example.test');
     await page.getByText('Signed in as fixture@example.test', { exact: false }).waitFor();
-    await page.getByRole('button', { name: 'Choose Codex model' }).click();
+    await page.getByRole('button', { name: 'Choose ChatGPT model' }).click();
     await page.getByRole('button', { name: /GPT-6.2 Sol gpt-6.2-sol/ }).waitFor();
     await page.getByRole('searchbox', { name: 'Search models' }).fill('luna');
     assert.equal(await page.locator('.model-list .model-row').count(), 1);
     await page.getByRole('button', { name: /GPT-6 Luna/ }).click();
     await page.waitForFunction(async () => (await window.draftDesk.getSnapshot()).state.codexModel === 'gpt-6-luna');
-    await page.getByRole('button', { name: 'Choose Codex model' }).click();
+    await page.getByRole('button', { name: 'Choose ChatGPT model' }).click();
     await page.getByRole('button', { name: /Codex default/ }).click();
     await page.waitForFunction(async () => !(await window.draftDesk.getSnapshot()).state.codexModel);
     for (const [id, level] of [['codex-effort','medium'], ['codex-plan-effort','medium'], ['codex-review-effort','high']]) {
@@ -261,18 +305,18 @@ async function run() {
     await screenshot(page.locator('.codex-card'), 'reasoning-settings.png');
     await page.locator('[data-action="view"][data-view="draft"]').first().click();
     await fs.writeFile(path.join(codexProfile, 'exec-reply.txt'), answerText);
-    const asked = await page.evaluate(() => window.draftDesk.askChatGPT());
+    const asked = await page.evaluate(() => window.draftDesk.askAI());
     assert(asked.asked, 'the brief starts a background CLI request');
     let answered = null;
     for (const end = Date.now() + 30000; !answered; await new Promise(resolve => setTimeout(resolve, 250))) {
       const now = await page.evaluate(() => window.draftDesk.getSnapshot());
       if (now.chat?.reply?.done) answered = now;
-      else if (Date.now() > end) throw new Error(`ChatGPT answer not read: ${JSON.stringify({ chat: now.chat, status: now.integration.chatGPT })}`);
+      else if (Date.now() > end) throw new Error(`ChatGPT answer not read: ${JSON.stringify({ chat: now.chat, status: now.integration.ai })}`);
     }
     assert.equal(answered.chat.kind, 'pick');
     assert.equal(answered.chat.reply.pick.heroId, chosenId);
     assert.deepEqual(answered.chat.reply.problems.map(row => [row.heroId, row.problem]), [[12, 'taken']], 'a backup the enemy already has is flagged');
-    assert.equal(answered.integration.chatGPT.status, 'answered');
+    assert.equal(answered.integration.ai.status, 'answered');
     const sentBrief = (await calls())[0].prompt;
     assert((await calls())[0].args.includes('model_reasoning_effort="medium"'));
     assert(sentBrief.trim().endsWith('PICK: <hero> | BACKUPS: <hero>, <hero>'), 'ChatGPT got the short brief');
@@ -354,13 +398,13 @@ async function run() {
     assert.equal(await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(win => win.getTitle() === 'Draft Desk mini' && win.isVisible())), false);
     // A running request cannot replace the current shortlist after a draft edit.
     await fs.writeFile(path.join(codexProfile, 'exec-delay-ms'), '2500');
-    await page.evaluate(() => window.draftDesk.askChatGPT());
+    await page.evaluate(() => window.draftDesk.askAI());
     await until(async () => (await calls()).length === 2, 'the second request did not start');
     const dropped = await page.evaluate(() => window.draftDesk.updateState({ banned: [2, 1] }));
     assert.equal(dropped.chat.cancelled, true);
-    assert.equal(dropped.integration.chatGPT.status, 'stale');
+    assert.equal(dropped.integration.ai.status, 'stale');
     assert.equal(dropped.chat.reply.pick.heroId, chosenId, 'cancelling the update keeps the old answer');
-    await page.locator('.chat-answer [data-action="open-chatgpt"]').waitFor();
+    await page.locator('.chat-answer [data-action="ask-ai"]').waitFor();
     await fs.rm(path.join(codexProfile, 'exec-delay-ms'));
     // Debounce new picks, but leave a disabled toggle in control even if a request is pending.
     await page.evaluate(async () => {
@@ -413,13 +457,13 @@ async function run() {
     assert.equal((await calls()).length, 5);
     await fs.rm(path.join(codexProfile, 'exec-delay-ms'));
     await fs.writeFile(path.join(codexProfile, 'exec-reply.txt'), 'An answer with no structured pick.');
-    await page.evaluate(() => window.draftDesk.askChatGPT());
+    await page.evaluate(() => window.draftDesk.askAI());
     await page.getByText('The update had no usable PICK line.').waitFor();
     assert.equal(await page.locator('.chat-answer .chat-pick-name').textContent(), replacement);
     await page.evaluate(() => window.draftDesk.updateState({ autoAsk: false, allies: [5], enemies: [12] }));
     await fs.writeFile(path.join(codexProfile, 'exec-reply.txt'), 'PLAN: Stay near your carry.');
     await page.evaluate(() => window.draftDesk.setMyHero(5));
-    await page.evaluate(() => window.draftDesk.askChatGPT());
+    await page.evaluate(() => window.draftDesk.askAI());
     await page.locator('.chat-plan').waitFor();
     assert((await calls()).at(-1).args.includes('model_reasoning_effort="medium"'));
     await fs.writeFile(path.join(codexProfile, 'exec-reply.txt'), 'Подробный разбор игры на Tidehunter.');
@@ -446,7 +490,7 @@ async function run() {
     for (const mode of ['unranked', 'turbo', 'bots']) {
       await page.locator('#draft-mode').selectOption(mode);
       await page.waitForFunction(async value => (await window.draftDesk.getSnapshot()).state.matchType === value, mode);
-      await page.evaluate(() => window.draftDesk.askChatGPT());
+      await page.evaluate(() => window.draftDesk.askAI());
       await until(async () => {
         const [entry] = (await page.evaluate(() => window.draftDesk.listAdvice())).entries;
         return entry?.mode === mode && entry.status === 'answered';
@@ -481,14 +525,93 @@ async function run() {
     await screenshot(page, 'import-categories.png', true);
     await page.getByRole('button', { name: 'Close dialog' }).click();
     await page.locator('[data-action="view"][data-view="connections"]').first().click();
-    await page.getByRole('button', { name: 'Switch account' }).click();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
+    await codexCard.getByRole('button', { name: 'Switch account' }).click();
+    await codexCard.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
     assert.equal((await page.evaluate(() => window.draftDesk.getSnapshot())).codex.signedIn, false);
     await fs.writeFile(path.join(codexProfile, 'login-approve'), 'alternate@example.test');
     await page.getByText('Signed in as alternate@example.test', { exact: false }).waitFor();
     await screenshot(page, 'connections.png', true);
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-    await page.getByText('Not signed in', { exact: true }).waitFor();
+    await codexCard.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await codexCard.getByText('Not signed in', { exact: true }).waitFor();
+    // Claude does the deep analysis instead: sign in and out, sign in again with an Anthropic Console
+    // account and the code from its page, choose a model and reasoning, then ask.
+    await page.locator('[data-action="set-provider"][data-provider="claude"]').click();
+    const snap = (target = page) => target.evaluate(() => window.draftDesk.getSnapshot());
+    await until(async () => (await snap()).state.aiProvider === 'claude', 'Claude was not chosen');
+    const claudeCard = page.locator('.claude-card');
+    await claudeCard.locator('.count-badge', { hasText: 'IN USE' }).waitFor();
+    await claudeCard.getByRole('button', { name: 'Sign in with Claude' }).click();
+    await claudeCard.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
+    await fs.writeFile(path.join(claudeProfile, 'login-approve'), 'claude-fixture@example.test');
+    await claudeCard.getByText('Signed in as claude-fixture@example.test · Claude Max', { exact: true }).waitFor();
+    await claudeCard.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await claudeCard.getByText('Not signed in', { exact: true }).waitFor();
+    assert.equal((await page.evaluate(() => window.draftDesk.getSnapshot())).claude.signedIn, false);
+    await claudeCard.getByRole('button', { name: 'Anthropic Console account' }).click();
+    await claudeCard.locator('#claude-sign-in-code').fill('good-code-12345');
+    await claudeCard.getByRole('button', { name: 'Submit code' }).click();
+    await until(async () => { const account = (await snap()).claude; return account.signedIn && account.method === 'console'; }, 'the Console sign-in with a code did not finish');
+    await claudeCard.getByText('Signed in as player@example.test · Anthropic Console', { exact: true }).waitFor();
+    await claudeCard.getByRole('button', { name: 'Choose Claude model' }).click();
+    await page.getByRole('button', { name: /^Claude Code default Sonnet 5\.5/ }).waitFor();
+    assert.equal(await page.locator('.model-list .model-row').count(), 3, 'the default, Opus and Haiku; an unsafe model ID is left out');
+    await page.getByRole('button', { name: /^Opus Opus 5\.5/ }).click();
+    await until(async () => (await snap()).state.claudeModel === 'opus', 'the Claude model was not saved');
+    assert.deepEqual(await claudeCard.locator('#claude-effort option').evaluateAll(options => options.map(option => option.value)), ['low', 'medium', 'high', 'xhigh', 'max']);
+    await claudeCard.locator('#claude-effort').selectOption('xhigh');
+    await until(async () => (await snap()).state.claudeEffort === 'xhigh', 'the Claude reasoning level was not saved');
+    await screenshot(claudeCard, 'claude-settings.png');
+    // STRATZ: an unusable or refused token is not kept; the right one loads position rates for the
+    // player's own bracket (rank tier 51, Legend), and a chosen bracket replaces it.
+    const stratzCard = page.locator('.stratz-card');
+    await stratzCard.getByText('Not connected', { exact: true }).waitFor();
+    await stratzCard.locator('#stratz-token').fill('short');
+    await stratzCard.getByRole('button', { name: 'Connect', exact: true }).click();
+    await stratzCard.getByText('Paste the API token from stratz.com/api.', { exact: true }).waitFor();
+    assert.equal((await electron.evaluate(() => globalThis.stratzQueries)).length, 0, 'a malformed token never leaves the app');
+    await stratzCard.locator('#stratz-token').fill('wrong-stratz-token-0123456789');
+    await stratzCard.getByRole('button', { name: 'Connect', exact: true }).click();
+    await stratzCard.getByText('STRATZ rejected the token. Copy it again from stratz.com/api.', { exact: true }).waitFor();
+    assert.equal((await snap()).stratz.connected, false);
+    assert.equal(await stratzCard.locator('#stratz-token').inputValue(), 'wrong-stratz-token-0123456789', 'a refused token stays in the field to correct');
+    await stratzCard.locator('#stratz-token').fill(` Bearer ${STRATZ_TOKEN} `);
+    await stratzCard.getByRole('button', { name: 'Connect', exact: true }).click();
+    await stratzCard.getByText('Connected · Legend–Ancient', { exact: true }).waitFor();
+    const stratzOn = await snap();
+    assert.deepEqual([stratzOn.stratz.bracket, stratzOn.stratz.active, stratzOn.stratz.own, stratzOn.stats.position?.label],
+      ['auto', 'LEGEND_ANCIENT', 'Legend–Ancient', 'Legend–Ancient']);
+    assert(stratzOn.stats.position.count >= 90 && stratzOn.stratz.feed.count === stratzOn.stats.position.count);
+    assert(!JSON.stringify(stratzOn).includes(STRATZ_TOKEN), 'the window never receives the token');
+    assert.equal(stratzOn.state.role, '3');
+    // Both prompt styles name the bracket: the short brief in its scope line, the full one in each hero's evidence.
+    assert.match((await page.evaluate(() => window.draftDesk.getPrompt('short'))).text, /Pos WR = STRATZ Legend–Ancient\./);
+    assert.match((await page.evaluate(() => window.draftDesk.getPrompt('full'))).text, /"source":"Legend–Ancient"/);
+    await screenshot(stratzCard, 'stratz-settings.png');
+    await stratzCard.locator('#stratz-bracket').selectOption('DIVINE_IMMORTAL');
+    await stratzCard.getByText('Connected · Divine–Immortal', { exact: true }).waitFor();
+    await until(async () => (await snap()).stats.position?.label === 'Divine–Immortal', 'the chosen bracket did not replace the position rates');
+    await stratzCard.locator('#stratz-bracket').selectOption('auto');
+    await until(async () => (await snap()).stats.position?.label === 'Legend–Ancient', 'the player’s own bracket did not come back');
+    assert.deepEqual(await stratzBrackets(), ['LEGEND_ANCIENT', 'DIVINE_IMMORTAL', 'LEGEND_ANCIENT']);
+    await page.locator('[data-action="view"][data-view="draft"]').first().click();
+    await fs.writeFile(path.join(claudeProfile, 'ask-reply.txt'), answerText);
+    const codexAsks = (await calls()).length;
+    assert((await page.evaluate(() => window.draftDesk.askAI())).asked);
+    const claudeAnswer = await until(async () => {
+      const now = await page.evaluate(() => window.draftDesk.getSnapshot());
+      return now.chat?.reply?.done && now.chat.provider === 'claude' && now;
+    }, 'the Claude answer was not read', 30000);
+    assert.equal(claudeAnswer.integration.ai.status, 'answered');
+    assert.equal(claudeAnswer.integration.ai.message, 'Claude answered.');
+    assert.equal(claudeAnswer.chat.reply.pick.heroId, chosenId);
+    assert.equal((await calls()).length, codexAsks, 'ChatGPT gets nothing while Claude is chosen');
+    const [claudeCall] = await claudeCalls();
+    const flag = name => claudeCall.args[claudeCall.args.indexOf(name) + 1];
+    assert.deepEqual([flag('--model'), flag('--effort'), flag('--tools'), flag('--name')], ['opus', 'xhigh', '', 'Draft Desk']);
+    assert.match(claudeCall.content.at(-1).text, /PICK: <hero> \| BACKUPS: <hero>, <hero>/);
+    assert.deepEqual(claudeCall.foreignEnv.filter(key => key !== 'CLAUDE_CODE_GIT_BASH_PATH'), [], 'no API key or other account reaches Claude Code');
+    await page.locator('.pick-summary .chat-label', { hasText: 'Claude’s pick' }).waitFor();
+    await page.getByRole('button', { name: 'Ask AI', exact: true }).first().waitFor();
     const captureResult = await page.evaluate(async () => { try { return await window.draftDesk.captureDota(); } catch (error) { return { error: error.message }; } });
     const captureError = captureResult.error;
     if (background) assert.match(captureError, /capture disabled in background tests/);
@@ -524,6 +647,14 @@ async function run() {
     await electron.close(); electron = null;
     const restarted = await launch();
     const persisted = await restarted.evaluate(() => window.draftDesk.getSnapshot());
+    // STRATZ stays connected, and settings.json holds the token only in encrypted form.
+    const savedSettings = JSON.parse(await fs.readFile(path.join(profile, 'settings.json'), 'utf8'));
+    assert.equal(savedSettings.stratz.bracket, 'auto');
+    assert(typeof savedSettings.stratz.token === 'string' && savedSettings.stratz.token.length > 40);
+    assert(!JSON.stringify(savedSettings).includes(STRATZ_TOKEN), 'the token is stored encrypted');
+    assert.deepEqual([persisted.stratz.connected, persisted.stratz.active, persisted.stratz.error, persisted.stats.position?.label],
+      [true, 'LEGEND_ANCIENT', null, 'Legend–Ancient']);
+    await installStratz();
     assert.equal(persisted.state.uiLocale, 'ru');
     assert.deepEqual(persisted.state.enemies, [12]);
     assert.equal(persisted.state.side, 'radiant');
@@ -532,31 +663,55 @@ async function run() {
     assert.equal(persisted.state.autoMini, false);
     await restarted.waitForFunction(async () => (await window.draftDesk.getSnapshot()).codex.checked);
     assert.equal((await restarted.evaluate(() => window.draftDesk.getSnapshot())).codex.signedIn, false);
+    await until(async () => (await restarted.evaluate(() => window.draftDesk.getSnapshot())).claude.checked, 'Claude was not checked after the restart');
+    const claudeAfterRestart = (await restarted.evaluate(() => window.draftDesk.getSnapshot())).claude;
+    assert.deepEqual([claudeAfterRestart.signedIn, claudeAfterRestart.method], [true, 'console'], 'the Claude sign-in stays in Draft Desk’s own profile');
+    assert.deepEqual([persisted.state.aiProvider, persisted.state.claudeModel, persisted.state.claudeEffort], ['claude', 'opus', 'xhigh']);
     const adviceAfterRestart = await restarted.evaluate(() => window.draftDesk.listAdvice());
     assert(adviceAfterRestart.entries.some(row => row.kind === 'review' && row.effort === 'high' && row.status === 'answered'));
     assert.deepEqual([persisted.state.codexEffort, persisted.state.codexPlanEffort, persisted.state.codexReviewEffort], ['medium', 'medium', 'high']);
     assert.deepEqual(new Set(adviceAfterRestart.entries.map(row => row.mode)), new Set(['ranked', 'unranked', 'turbo', 'bots']));
     assert(adviceAfterRestart.entries.some(row => row.status === 'cancelled'));
     assert(adviceAfterRestart.entries.some(row => row.status === 'failed'));
-    const savedAdvice = await restarted.evaluate(id => window.draftDesk.getAdvice(id), adviceAfterRestart.entries[0].id);
+    const [claudeEntry] = adviceAfterRestart.entries;
+    assert.deepEqual([claudeEntry.provider, claudeEntry.model, claudeEntry.effort, claudeEntry.status], ['claude', 'opus', 'xhigh', 'answered']);
+    const savedAdvice = await restarted.evaluate(id => window.draftDesk.getAdvice(id), adviceAfterRestart.entries.find(row => row.provider === 'chatgpt').id);
     assert.deepEqual([savedAdvice.allies, savedAdvice.enemies, savedAdvice.bans], [[5], [12], [2]]);
     assert.equal(savedAdvice.prompt, (await calls()).at(-1).prompt);
     assert.equal(savedAdvice.answer, answerText);
     assert(savedAdvice.elapsedMs >= 0);
     // No player profile, game client or network required for the timing HUD.
     await electron.evaluate(() => {
-      globalThis.fetch = async url => Response.json({ rows: decodeURIComponent(url).includes('p.hero_id = 97') ?
+      globalThis.fetch = async (url, options) => String(url).startsWith('http://stratz.fixture/') ? globalThis.stratzFixture(url, options) :
+        Response.json({ rows: decodeURIComponent(url).includes('p.hero_id = 97') ?
         Array.from({ length: 10 }, (_, i) => ({ hero_id: 97, match_id: i + 1, start_time: 1795563544,
-          duration: 1800, lane_role: 3, partners: 1, partner_lh: 10, times: [300,600,900],
-          lh_t: [20,50,80], gold_t: [1500,4000,6450], xp_t: [1500,4400,7500],
-          purchase_log: [{ key: 'blink', time: 820 }] })) : [] });
+          duration: 1800, lane_role: 3, partners: 1, partner_lh: 10, times: Array.from({ length: 16 }, (_, m) => m * 60),
+          lh_t: Array.from({ length: 16 }, (_, m) => m * 5), gold_t: Array.from({ length: 16 }, (_, m) => m * 400),
+          xp_t: Array.from({ length: 16 }, (_, m) => m * 440),
+          purchase_log: [{ key: 'tango', time: -80 }, { key: 'branches', time: -80 }, { key: 'branches', time: -75 }, { key: 'blink', time: 820 }] })) : [] });
     });
     await restarted.evaluate(() => window.draftDesk.updateState({ role: '3', matchType: 'ranked', autoAsk: false }));
     await restarted.click('[data-view="timings"]');
     await restarted.selectOption('#timing-hero', '97');
     await restarted.locator('.tm-stats').waitFor();
+    // Purchases at the player's rank: STRATZ, position 3, the Legend–Ancient bracket.
+    const rankBlink = restarted.locator('.tm-rank li', { hasText: 'Blink Dagger' });
+    await rankBlink.waitFor();
+    assert.equal((await restarted.locator('.tm-rank header span').textContent()).trim(), 'STRATZ · Legend–Ancient · позиция 3');
+    assert.match(await rankBlink.textContent(), /Blink Dagger[\s\S]*16:00[\s\S]*15:00–17:00[\s\S]*900[\s\S]*55\.6%/);
+    // Starting items: the bracket's from STRATZ, the league games' from OpenDota purchase logs.
+    assert.match(await restarted.locator('.tm-rank .tm-start').innerText(), /Tango[\s\S]*Iron Branch[\s\S]*×2[\s\S]*Quelling Blade/);
+    assert.doesNotMatch(await restarted.locator('.tm-rank .tm-start').innerText(), /Magic Wand/);
+    assert.match(await restarted.locator('.tm-purchases:not(.tm-rank) .tm-start').innerText(), /Iron Branch[\s\S]*×2[\s\S]*Tango[\s\S]*10/);
+    await screenshot(restarted.locator('.tm-rank'), 'stratz-timings.png');
+    // Both answers are saved for the next start of the app.
+    for (const folder of ['stratz', 'timings']) assert((await fs.readdir(path.join(profile, 'data-cache', folder))).length > 0, folder + ' answers are saved');
+    assert((await electron.evaluate(() => globalThis.stratzQueries)).some(query =>
+      query.includes('itemFullPurchase(heroId: 97, bracketBasicIds: [LEGEND_ANCIENT], positionIds: [POSITION_3], matchLimit: 0)')));
     await restarted.click('[data-timing="minute"][data-value="10"]');
     assert.equal(await restarted.locator('.tm-stats button').first().locator('b').innerText(), '50');
+    // A tick every five minutes; the points between them are on the graph.
+    assert.deepEqual(await restarted.locator('.tm-ticks button').evaluateAll(nodes => nodes.map(node => node.dataset.value)), ['5', '10', '15']);
     await restarted.selectOption('#tm-own', 'ogre_axe');
     await restarted.selectOption('#tm-own', 'mithril_hammer');
     await restarted.click('[data-timing="threat"][data-value="orchid"]');
@@ -568,6 +723,20 @@ async function run() {
     await restarted.click('[data-timing="side"][data-value="left"]');
     await restarted.click('[data-action="toggle-timing"]');
     await restarted.waitForFunction(async () => (await window.draftDesk.getSnapshot()).state.timingOverlay);
+    // Before the horn the overlay lists the starting purchase of the player's bracket and ticks what is bought.
+    await electron.evaluate(({ app }) => app.emit('fixture-gsi', {
+      map: { game_state: 'DOTA_GAMERULES_STATE_PRE_GAME', clock_time: -45 },
+      player: { team_name: 'dire', activity: 'playing', last_hits: 0, gpm: 0, xpm: 0, gold: 510 }, hero: { id: 97 },
+      items: { slot0: { name: 'item_tango' } }
+    }));
+    const preHud = await until(() => electron.windows().find(win => win.url().endsWith('/timing.html')), 'No timing window');
+    await preHud.locator('.tc-start header', { hasText: 'STRATZ · Legend–Ancient' }).waitFor();
+    assert.match(await preHud.locator('.tc-head').innerText(), /-0:45/);
+    assert.match(await preHud.locator('.tc-grid').innerText(), /К 1:00[\s\S]*5/);
+    assert.equal(await preHud.locator('.tc-start-names').innerText(), 'Tango · Iron Branch ×2 · Quelling Blade');
+    assert.deepEqual(await preHud.locator('.tc-start-items > span').evaluateAll(nodes => nodes.map(node => node.classList.contains('owned'))), [true, false, false]);
+    assert.equal(await preHud.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight), false);
+    await screenshot(preHud.locator('.timing-card'), 'timing-pregame.png');
     await electron.evaluate(({ app }) => app.emit('fixture-gsi', {
       map: { game_state: 'DOTA_GAMERULES_STATE_GAME_IN_PROGRESS', clock_time: 752 },
       player: { team_name: 'dire', activity: 'playing', last_hits: 68, gpm: 383, xpm: 444 }, hero: { id: 97 }
@@ -575,7 +744,9 @@ async function run() {
     const hud = await until(() => electron.windows().find(win => win.url().endsWith('/timing.html')), 'No timing window');
     await hud.locator('.tc-item').waitFor();
     assert.match(await hud.locator('.tc-item').innerText(), /Blink Dagger[\s\S]*13:40/);
-    assert.match(await hud.locator('.tc-grid').innerText(), /68[\s\S]*К 15:00[\s\S]*80/);
+    // At 12:32 the target is the next whole minute, 13:00.
+    assert.match(await hud.locator('.tc-grid').innerText(), /68[\s\S]*К 13:00[\s\S]*65/);
+    assert.equal(await hud.locator('.tc-start').count(), 0);
     assert.equal(await hud.evaluate(() => Boolean(window.draftDesk)), false);
     assert.equal(await hud.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight), false);
     assert.equal(await electron.evaluate(({ BrowserWindow }) =>
@@ -598,7 +769,17 @@ async function run() {
     assert.deepEqual((await restarted.evaluate(() => window.draftDesk.getSnapshot())).timings.enemies, []);
     assert.equal(await electron.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/timing.html')).isVisible()), false);
-    console.log('Desktop smoke passed: hero and opponent selection, ranked patch sample, draft advice and history, Codex account and model picker, compact layout, and restart persistence.');
+    // Disconnecting STRATZ forgets the token and its bracket numbers.
+    await restarted.locator('[data-action="view"][data-view="connections"]').first().click();
+    await restarted.locator('.stratz-card').getByRole('button', { name: 'Отключить', exact: true }).click();
+    await restarted.locator('.stratz-card #stratz-token').waitFor();
+    const stratzOff = await restarted.evaluate(() => window.draftDesk.getSnapshot());
+    assert.deepEqual([stratzOff.stratz.connected, stratzOff.stratz.active], [false, null]);
+    assert.notEqual(stratzOff.stats.position?.label, 'Legend–Ancient');
+    const clearedSettings = JSON.parse(await fs.readFile(path.join(profile, 'settings.json'), 'utf8'));
+    assert.deepEqual([clearedSettings.stratz.token, clearedSettings.stats.feeds?.rank], [null, undefined]);
+    await assert.rejects(fs.access(path.join(profile, 'data-cache', 'stratz')), 'disconnecting forgets the saved STRATZ answers');
+    console.log('Desktop smoke passed: hero and opponent selection, ranked patch sample, draft advice and history, ChatGPT and Claude accounts, model pickers and the assistant switch, STRATZ rank meta, compact layout, and restart persistence.');
   } finally { if (electron) await electron.close(); }
 }
 /**

@@ -48,7 +48,7 @@ function hostHarness(t, options = {}) {
       contents.send = (channel, command) => {
         assert.equal(channel, COMMAND);
         queueMicrotask(() => {
-          const payload = options.nextFrame ? options.nextFrame(++sequence, command.strip) : image(++sequence);
+          const payload = options.nextFrame ? options.nextFrame(++sequence, command.strip, command.bans) : image(++sequence);
           ipcMain.emit(RESULT, { sender: contents, senderFrame: contents.mainFrame }, payload.error ? { id: command.id, error: payload.error } : { id: command.id, frame: payload });
         });
       };
@@ -83,13 +83,18 @@ function rendererHarness(t, options = {}) {
     getContext: (_type, settings) => {
       contextRequests.push(settings);
       return { drawImage(...args) { options.onDraw?.(args); if (options.drawError) throw new Error(options.drawError); },
-        getImageData: (...args) => { pixelRequests.push(args[4]); return { data: new Uint8ClampedArray(args[2] * args[3] * 4).fill(150) }; } };
+        getImageData: (...args) => {
+          pixelRequests.push(args[4]);
+          const data = new Uint8ClampedArray(args[2] * args[3] * 4).fill(150);
+          if (args[3] === 208) options.paintChat?.(data, args[2]);
+          return { data };
+        } };
     },
     toDataURL: () => { if (options.encodeError) throw new Error(options.encodeError); return 'data:image/png;base64,local-frame'; },
   };
-  const scope = { setTimeout, clearTimeout, Date,
+  const scope = { setTimeout, clearTimeout, Date: options.clock || Date,
     navigator: { mediaDevices: { getDisplayMedia: async settings => { mediaRequests.push(settings); if (options.startError) throw options.startError; return stream; } } },
-    document: { getElementById: () => video, createElement: () => canvas },
+    document: { getElementById: () => video, createElement: () => ({ ...canvas }) },
     window: { addEventListener() {}, captureBridge: { onCommand(handler) { command = handler; },
       frame(id, frame) { frames.push({ id, frame }); }, error(id, message) { errors.push({ id, message }); } } },
   };
@@ -118,6 +123,8 @@ test('host permits Chromium display-media permission only in its isolated local 
   assert.ok(env.debug.some(event => event.stage === 'permission-request' && event.permission === 'media' && event.allowed));
   const win = env.windows[0];
   assert.equal(win.configuration.show, false);
+  assert.equal(win.configuration.focusable, false);
+  assert.equal(win.configuration.skipTaskbar, true);
   assert.equal(win.configuration.webPreferences.sandbox, true);
   assert.equal(win.configuration.webPreferences.nodeIntegration, false);
   assert.equal(win.configuration.webPreferences.backgroundThrottling, false);
@@ -154,6 +161,20 @@ test('a full screenshot requested during a strip scan gets its own complete fram
   assert.equal(screenshot.frameSequence, 2);
 });
 
+test('a portrait-only scan cannot receive chat from an overlapping OCR request', async t => {
+  const env = hostHarness(t, { nextFrame: (seq, strip, bans) => ({
+    ...image(seq), rows: 9, data: new Uint8ClampedArray(100 * 9 * 4).fill(150), dataUrl: undefined,
+    ...(bans ? { banCrop: 'local-frame' } : {})
+  }) });
+  for (const enabled of [true, false]) {
+    const [a, b] = await Promise.all([env.service.capture({ strip:true, bans:enabled }),
+      env.service.capture({ strip:true, bans:!enabled })]);
+    assert.equal(Boolean(a.banCrop), enabled);
+    assert.equal(Boolean(b.banCrop), !enabled);
+    assert.notEqual(a.frameSequence, b.frameSequence);
+  }
+});
+
 test('host rejects duplicate or black frames and preserves a useful start error', async t => {
   const duplicate = hostHarness(t, { nextFrame: () => image(1) });
   await duplicate.service.capture();
@@ -177,23 +198,66 @@ test('chat crop is opt-in per scan and independent of the portrait strip', async
   }
 });
 
-test('draft OCR covers full ban lines to the left of team composition at different aspect ratios', async t => {
-  // Message bounds on the 1920x1080 draft, plus scaled and narrower panel layouts.
-  for (const [width, height, start, end] of [
-    [1920,1080,844,1140], [2560,1440,1125,1520], [3440,1440,1565,1960],
-    [1920,1200,1060,1390], [1440,1080,630,925], [1280,720,562,760]
+function paintFooter(data, stride, x) {
+  for (let y = 176; y < 208; y++) {
+    data.fill(0, (y * stride + x) * 4, (y * stride + x + 486) * 4);
+    if (y >= 187 && y <= 195) data.fill(255, (y * stride + x + 8) * 4, (y * stride + x + 38) * 4);
+  }
+}
+test('draft OCR selects the message panel on either side of Friends and Foes and excludes the input', async t => {
+  // x of the channel label in the probe, then the full message bounds in the game frame.
+  for (const [width, height, footer, start, end] of [
+    [1920,1080,0,844,1316], [2560,1440,0,1125,1754], [3440,1440,0,1565,2194],
+    [1920,1200,0,837,1350], [1920,1200,85,932,1445], [1440,1080,0,630,1075], [1280,720,0,562,877],
+    [1920,1080,391,1239,1707], [2560,1440,391,1652,2276], [3440,1440,391,2092,2716],
+    [1920,1200,391,1273,1790], [1920,1200,476,1368,1885], [1440,1080,338,947,1410],
+    [1280,720,391,826,1138]
   ]) {
     const draws = [];
-    const env = rendererHarness(t, { width, height, onDraw: args => draws.push(args) });
+    const env = rendererHarness(t, { width, height, onDraw: args => draws.push(args),
+      paintChat: (data, stride) => paintFooter(data, stride, footer) });
     await env.start();
     env.request('bans', true, true);
     env.present({ presentedFrames: 1, mediaTime: 1 });
-    assert.equal(draws.length, 2);
-    const [, x, y, w, h] = draws[1];
+    assert.equal(draws.length, 3);
+    const [, x, y, w, h] = draws[2];
     assert(x <= start && x + w >= end, 'complete hero name and confirmation at ' + width + 'x' + height);
-    assert(y <= height * .8 && y + h >= height * .95);
+    assert(y <= height * .8 && y + h >= height * .95 && y + h <= height * .956);
     assert(x >= 0 && y >= 0 && x + w <= width && y + h <= height);
   }
+});
+
+test('a changed chat gets two independent scans, skips static text and retries faint lines', async t => {
+  let now = 0, ink = 0, caret = 0, side = 391;
+  const env = rendererHarness(t, { width:1920, height:1080, clock:{ now: () => now },
+    paintChat(data, stride) {
+      data.fill(0);
+      paintFooter(data, stride, side);
+      data.fill(255, (stride * 120 + side + 8) * 4, (stride * 120 + side + 8 + ink) * 4);
+      data.fill(255, (stride * 190 + side + 90) * 4, (stride * 190 + side + 90 + caret) * 4);
+    } });
+  await env.start();
+  function scan(time) {
+    now = time;
+    env.request(String(time), true, true);
+    env.present({ presentedFrames: time, mediaTime: time / 1000 });
+    return Boolean(env.frames.at(-1).frame.banCrop);
+  }
+  assert.equal(scan(1), true);
+  assert.equal(scan(211), true);
+  caret = 120;
+  assert.equal(scan(421), false);
+  ink = 80;
+  assert.equal(scan(631), true);
+  assert.equal(scan(841), true);
+  assert.equal(scan(1051), false);
+  assert.equal(scan(4000), true);
+  side = 0;
+  assert.equal(scan(4210), true);
+  assert.equal(scan(4420), true);
+  assert.equal(scan(4630), false);
+  assert.equal(scan(10000), true);
+  assert.equal(scan(10210), true);
 });
 
 test('renderer requests video without audio and ignores duplicate decoded frame metadata', async t => {
